@@ -53,6 +53,10 @@ Admin > Catalog > Import Products. Tables `product_import_batches` / `product_im
 - **Images:** source photos are fetched only if the extraction listed them. Use original, Quick clean (`BackgroundCleaner`, plain backdrops only: it never redraws the product and refuses busy backgrounds; do not make it follow gradients, that leaked into skin/fabric) and AI (`GeminiImageClient`, needs `GEMINI_API_KEY`, optional `GEMINI_IMAGE_MODEL`) produce a private preview; nothing reaches Cloudinary until Approve (`CloudinaryImageService::uploadFile`). Previews live in `storage/app/private/import-previews` and are pruned after a day.
 - No Laravel queue tables are used.
 
+## Excel bulk import
+
+Products > Excel Upload (`ProductExcelImportController`; `WorkbookReader` -> `ProductWorkbookValidator` -> `ProductWorkbookImporter`, all in `app/Services/ExcelImport`). Template: `resources/templates/Shaotal_Product_Entry_Template.xlsx`, shape documented in `PRODUCT_IMPORT_GUIDE.md`. Reads with PhpSpreadsheet (`readDataOnly`, formulas never evaluated). Validation collects every error (sheet, cell, field, fix) before any write; the importer runs in one `DB::transaction` through `SavesProducts::persist` (same variant SKU / image / colour logic as the product form), forces Draft + Hidden, and creates new size guides first. Error report is cached for 1 h and downloadable as xlsx (cells written as explicit strings). Tests: `tests/Feature/ProductExcelImportTest.php`.
+
 ## Commands
 
 - `php artisan test` needs the local MySQL DB `shaotal_admin_test` (built from `sql/ecom.sql` + `sql/ecommerce_sample_data.sql` + one `admin_users` row; `phpunit.xml` points at it; tests roll back). Never point tests at the shared DB.

@@ -5,6 +5,7 @@
 @section('content')
 @php use App\Support\Fmt; @endphp
 <x-admin.page-header title="Products Catalog" subtitle="Manage your store products, pricing, stock, colors, and variant options.">
+  <a href="{{ route('products.excel-import') }}" class="btn btn-outline-secondary d-flex align-items-center gap-1"><i class="mdi mdi-file-excel-outline fs-5"></i> Excel Upload</a>
   <a href="{{ route('products.create') }}" class="btn btn-beige d-flex align-items-center gap-1"><i class="mdi mdi-plus fs-5"></i> Add Product</a>
 </x-admin.page-header>
 
