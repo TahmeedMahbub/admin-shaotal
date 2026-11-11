@@ -190,4 +190,84 @@ class ProductExcelImportTest extends TestCase
         $this->assertSame(0, DB::table('products')->where('sku', 'XL-SHIRT')->count());
         $this->assertSame(0, DB::table('size_guides')->where('key', 'xl-guide')->count());
     }
+
+    public function test_template_keeps_its_examples_but_uploaded_examples_are_treated_as_real_data(): void
+    {
+        // The downloadable template still carries the example rows.
+        $book = IOFactory::load(base_path(self::TEMPLATE));
+        foreach (['Products', 'Colors', 'Variants', 'Images'] as $sheet) {
+            $this->assertStringStartsWith('EXAMPLE-', (string) $book->getSheetByName($sheet)->getCell('A5')->getValue(), $sheet);
+        }
+        $this->get('/products/excel-import')->assertSee('delete every example row')->assertDontSee('rows are ignored');
+
+        // An EXAMPLE- row is validated and imported like any other row (no silent skipping).
+        $w = $this->valid();
+        foreach (['Products', 'Colors', 'Variants', 'Images'] as $sheet) {
+            foreach ($w[$sheet] as &$row) {
+                $row['product_sku'] = 'EXAMPLE-'.$row['product_sku'];
+            }
+            unset($row);
+        }
+        $w['Products'][0]['category'] = 'Nope';
+        [$page] = $this->resultOf($this->post('/products/excel-import', ['file' => $this->workbook($w)]));
+        $page->assertSee('Category &quot;Nope&quot; does not exist', false)->assertDontSee('no products to import');
+        $this->assertSame(0, DB::table('products')->where('sku', 'like', 'EXAMPLE-%')->count());
+
+        $w['Products'][0]['category'] = 'Fashion';
+        [$page] = $this->resultOf($this->post('/products/excel-import', ['file' => $this->workbook($w)]));
+        $page->assertSee('Import completed');
+        $this->assertSame(2, DB::table('products')->where('sku', 'like', 'EXAMPLE-%')->count());
+
+        // The untouched template, uploaded as is, is validated as data too (never "empty").
+        [$page] = $this->resultOf($this->post('/products/excel-import', ['file' => $this->templateCopy()]));
+        $page->assertDontSee('has no products to import')->assertDontSee('could not be read');
+        $this->assertFileExists(base_path(self::TEMPLATE)); // the upload is moved; only a copy may be used
+    }
+
+    /** The upload is handed to the importer as a copy (the controller moves the uploaded file). */
+    private function templateCopy(): UploadedFile
+    {
+        $path = tempnam(sys_get_temp_dir(), 'xl').'.xlsx';
+        copy(base_path(self::TEMPLATE), $path);
+
+        return new UploadedFile($path, 'template.xlsx', null, null, true);
+    }
+
+    public function test_upload_is_read_from_a_private_working_copy_that_is_deleted_afterwards(): void
+    {
+        $dir = storage_path('app/private/excel-imports');
+        $before = is_dir($dir) ? count(glob($dir.'/*')) : 0;
+
+        $upload = $this->templateCopy();
+        $tmp = $upload->getPathname();
+        [$page] = $this->resultOf($this->post('/products/excel-import', ['file' => $upload]));
+
+        // The original template reaches normal workbook validation (no "could not be read" file error).
+        $page->assertOk()->assertDontSee('could not be read')->assertDontSee('could not be accessed')->assertDontSee('Workbook</td>', false);
+        $this->assertFileDoesNotExist($tmp);
+        $this->assertCount($before, glob($dir.'/*'));
+    }
+
+    public function test_damaged_or_fake_xlsx_files_get_a_clear_error(): void
+    {
+        // A ZIP that claims to be a workbook but is missing its parts.
+        $broken = tempnam(sys_get_temp_dir(), 'xl').'.xlsx';
+        $zip = new \ZipArchive;
+        $zip->open($broken, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>');
+        $zip->addFromString('_rels/.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+        $zip->close();
+        $response = $this->post('/products/excel-import', ['file' => new UploadedFile($broken, 'broken.xlsx', null, null, true)]);
+        if ($response->getSession()?->has('errors')) {
+            $response->assertSessionHasErrors('file');       // rejected by the upload rules
+        } else {
+            [$page] = $this->resultOf($response);
+            $page->assertSee('Nothing was imported')->assertSee('could not be read as an Excel (.xlsx) workbook');
+        }
+
+        // Plain text renamed to .xlsx never reaches the reader.
+        $fake = tempnam(sys_get_temp_dir(), 'xl').'.xlsx';
+        file_put_contents($fake, "product_sku,name\nA,B\n");
+        $this->post('/products/excel-import', ['file' => new UploadedFile($fake, 'fake.xlsx', null, null, true)])->assertSessionHasErrors('file');
+    }
 }

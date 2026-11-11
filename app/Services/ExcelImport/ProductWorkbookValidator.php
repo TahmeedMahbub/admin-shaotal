@@ -40,9 +40,8 @@ class ProductWorkbookValidator
     public function validate(array $sheets): array
     {
         $this->errors = [];
-        $this->plan = ['guides' => [], 'products' => [], 'stats' => ['examples' => 0, 'blank' => [], 'overridden' => 0, 'reused_guides' => 0]];
+        $this->plan = ['guides' => [], 'products' => [], 'stats' => ['blank' => [], 'overridden' => 0, 'reused_guides' => 0]];
 
-        $sheets = $this->dropExamples($sheets);
         $guides = $this->guides($sheets);
         $this->products($sheets, $guides);
 
@@ -788,7 +787,7 @@ class ProductWorkbookValidator
             return array_map(fn ($s) => $s['label'], array_values($newGuides[$guide['new']]['sizes'] ?? []));
         }
 
-        return $cache[$guide['id']] ??= DB::table('size_guide_values')->where('size_guide_id', $guide['id'])->orderBy('sort_order')->distinct()->pluck('size_label')->all();
+        return $cache[$guide['id']] ??= DB::table('size_guide_values')->where('size_guide_id', $guide['id'])->groupBy('size_label')->orderByRaw('MIN(sort_order)')->pluck('size_label')->all();
     }
 
     private function subcategory($subs, int $catId, string $text, array $r): ?int
@@ -931,21 +930,5 @@ class ProductWorkbookValidator
     private function errorAt(string $sheet, int $row, string $col, string $field, string $message, ?string $suggestion = null): void
     {
         $this->errors[] = $this->reader->error($sheet, $col.$row, $row, $field, $message, $suggestion);
-    }
-
-    /** Rows whose key starts with EXAMPLE- are the template's sample rows: ignored, never imported. */
-    private function dropExamples(array $sheets): array
-    {
-        $keyOf = ['Products' => 'product_sku', 'Colors' => 'product_sku', 'Variants' => 'product_sku', 'Images' => 'product_sku',
-            'Size_Guides' => 'guide_key', 'Size_Guide_Attributes' => 'guide_key', 'Size_Guide_Values' => 'guide_key'];
-        foreach ($keyOf as $sheet => $key) {
-            $before = count($sheets[$sheet] ?? []);
-            $sheets[$sheet] = array_values(array_filter($sheets[$sheet] ?? [], fn ($r) => ! str_starts_with(strtoupper($this->text($r['v'][$key])), 'EXAMPLE-')));
-            if ($sheet === 'Products') {
-                $this->plan['stats']['examples'] = $before - count($sheets[$sheet]);
-            }
-        }
-
-        return $sheets;
     }
 }

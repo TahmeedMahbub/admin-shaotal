@@ -48,13 +48,24 @@ class WorkbookReader
         $reader->setReadDataOnly(true);
         $reader->setReadEmptyCells(false);
 
+        if ($path === '' || ! is_file($path) || ! is_readable($path)) {
+            $this->errors[] = $this->error('Workbook', 'A1', null, 'File', 'The uploaded file could not be accessed on the server.', 'Try the upload again. If it repeats, contact a developer.');
+
+            return [];
+        }
+        if (! $this->isZip($path)) {
+            $this->errors[] = $this->error('Workbook', 'A1', null, 'File', 'The file is not an Excel .xlsx workbook (it is not a valid .xlsx/ZIP package; it may be an old .xls, a CSV or a renamed file).', 'Open it in Excel, choose File > Save As > Excel Workbook (*.xlsx) and upload that file.');
+
+            return [];
+        }
+
         try {
             $names = $reader->listWorksheetNames($path);
             $reader->setLoadSheetsOnly(array_values(array_intersect($names, array_keys(self::SHEETS))));
             $book = $reader->load($path);
         } catch (\Throwable $e) {
             report($e);
-            $this->errors[] = $this->error('Workbook', 'A1', null, 'File', 'The file could not be read as an Excel (.xlsx) workbook.', 'Open it in Excel, save it again as .xlsx and re-upload.');
+            $this->errors[] = $this->error('Workbook', 'A1', null, 'File', 'The file could not be read as an Excel (.xlsx) workbook: the package is damaged or incomplete.', 'Open it in Excel, save it again as .xlsx and re-upload.');
 
             return [];
         }
@@ -129,6 +140,19 @@ class WorkbookReader
     public function error(string $sheet, string $cell, ?int $row, string $field, string $message, ?string $suggestion = null): array
     {
         return ['sheet' => $sheet, 'cell' => $sheet === 'Workbook' ? $cell : $sheet.'!'.$cell, 'row' => $row, 'field' => $field, 'message' => $message, 'suggestion' => $suggestion];
+    }
+
+    /** An .xlsx is a ZIP package that opens cleanly and contains a workbook part. */
+    private function isZip(string $path): bool
+    {
+        $zip = new \ZipArchive;
+        if ($zip->open($path) !== true) {
+            return false;
+        }
+        $ok = $zip->locateName('[Content_Types].xml') !== false;
+        $zip->close();
+
+        return $ok;
     }
 
     private function clean(mixed $value): mixed

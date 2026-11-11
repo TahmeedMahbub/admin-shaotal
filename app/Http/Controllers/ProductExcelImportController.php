@@ -6,7 +6,9 @@ use App\Services\ExcelImport\ProductWorkbookImporter;
 use App\Services\ExcelImport\ProductWorkbookValidator;
 use App\Services\ExcelImport\WorkbookReader;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -50,15 +52,21 @@ class ProductExcelImportController extends Controller
             return back()->with('error', 'Another Excel import is running. Wait for it to finish and try again.');
         }
 
+        $file = $request->file('file');
+        $originalName = $file->getClientOriginalName();
+        $workPath = null;
         try {
-            $file = $request->file('file');
             $reader = new WorkbookReader;
-            $sheets = $reader->read($file->getRealPath());
+            $workPath = $this->workingCopy($file);
+            $sheets = $workPath ? $reader->read($workPath) : [];
+            if (! $workPath) {
+                $reader->errors[] = $reader->error('Workbook', 'A1', null, 'File', 'The uploaded file could not be stored on the server for reading.', 'Try the upload again. If it repeats, contact a developer (check storage/app/private permissions).');
+            }
 
             $validator = new ProductWorkbookValidator($reader);
             $errors = $reader->errors ?: $validator->validate($sheets);
 
-            $result = ['file' => $file->getClientOriginalName(), 'at' => now()->toDateTimeString()];
+            $result = ['file' => $originalName, 'at' => now()->toDateTimeString()];
             if ($errors) {
                 $result += ['ok' => false, 'errors' => $errors];
             } else {
@@ -72,6 +80,9 @@ class ProductExcelImportController extends Controller
                 }
             }
         } finally {
+            if ($workPath && is_file($workPath)) {
+                @unlink($workPath);
+            }
             $lock->release();
         }
 
@@ -117,6 +128,27 @@ class ProductExcelImportController extends Controller
         return response()->streamDownload(function () use ($book) {
             (new Xlsx($book))->save('php://output');
         }, 'product-import-errors-'.now()->format('Ymd-His').'.xlsx', ['Content-Type' => self::XLSX]);
+    }
+
+    /**
+     * Moves the upload into private app storage under a random name and returns that path (null on failure).
+     * PHP's temp upload may sit in a folder the account cannot list (Laragon/Apache uses C:\Windows\Temp), where
+     * realpath()/getRealPath() return false even though the file is readable; move() uses move_uploaded_file()
+     * on the original path, so it works there. The copy is deleted after reading.
+     */
+    private function workingCopy(UploadedFile $file): ?string
+    {
+        $dir = storage_path('app/private/excel-imports');
+        try {
+            File::ensureDirectoryExists($dir, 0700);
+            $moved = $file->move($dir, Str::random(40).'.xlsx');
+
+            return is_readable($moved->getPathname()) ? $moved->getPathname() : null;
+        } catch (\Throwable $e) {
+            report($e);
+
+            return null;
+        }
     }
 
     private function key(string $token): string

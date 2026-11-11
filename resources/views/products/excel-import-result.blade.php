@@ -25,7 +25,6 @@
     <div class="card-body pt-3 fs-8">
       <ul class="mb-0 ps-3">
         <li>Status: <strong>Completed</strong>. Every product is Draft and Hidden; nothing is visible on the storefront.</li>
-        @if (($s['examples'] ?? 0) > 0)<li>{{ $s['examples'] }} template example product row(s) (<code>EXAMPLE-</code>) were ignored.</li>@endif
         @if (($s['overridden'] ?? 0) > 0)<li>{{ $s['overridden'] }} product(s) asked for a status other than draft or visibility visible; they were saved as Draft and Hidden anyway.</li>@endif
         @forelse ($s['blank'] ?? [] as $field => $n)
           <li>Optional <code>{{ $field }}</code> was blank on {{ $n }} product(s).</li>

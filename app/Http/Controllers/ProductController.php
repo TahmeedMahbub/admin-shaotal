@@ -13,13 +13,26 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ProductController extends Controller
 {
     use SavesProducts;
 
+    private const SORTS = ['id' => 'id', 'name' => 'name', 'price' => 'price'];
+
+    public const PER_PAGE = [10, 25, 50, 100];
+
+    /** "All" is capped so a huge catalogue is never loaded in one request. */
+    public const ALL_MAX = 500;
+
     public function index(Request $request)
     {
+        $sort = array_key_exists($request->sort, self::SORTS) ? $request->sort : 'id';
+        $dir = $request->dir === 'asc' ? 'asc' : 'desc';
+        $perPage = $request->per_page === 'all' ? self::ALL_MAX : (in_array((int) $request->per_page, self::PER_PAGE, true) ? (int) $request->per_page : 25);
+
         $rows = Product::query()
             ->select('id', 'name', 'sku', 'category_id', 'subcategory_id', 'brand_id', 'price', 'selling_price', 'has_variants', 'stock_qty', 'low_stock_threshold', 'availability', 'status', 'visibility')
             ->with(['category:id,name', 'subcategory:id,name', 'brand:id,name'])
@@ -33,10 +46,12 @@ class ProductController extends Controller
             ->when($request->stock === 'low', fn ($q) => $q->where(fn ($w) => $w
                 ->where(fn ($s) => $s->where('has_variants', 0)->whereRaw('stock_qty <= COALESCE(low_stock_threshold, 5)'))
                 ->orWhereExists(fn ($e) => $e->from('product_variants as v')->whereColumn('v.product_id', 'products.id')->where('v.is_active', 1)->whereRaw('v.stock_qty <= COALESCE(products.low_stock_threshold, 5)'))))
-            ->latest('id')->paginate($this->perPage())->withQueryString();
+            ->orderBy(self::SORTS[$sort], $dir)->when($sort !== 'id', fn ($q) => $q->orderByDesc('id'))
+            ->paginate($perPage)->withQueryString();
 
         return view('products.index', [
-            'rows' => $rows,
+            'rows' => $rows, 'sort' => $sort, 'dir' => $dir, 'allMax' => self::ALL_MAX,
+            'perPage' => $request->per_page === 'all' ? 'all' : $perPage, 'perPageOptions' => self::PER_PAGE,
             'categories' => Category::orderBy('sort_order')->pluck('name', 'id'),
             'brands' => Brand::orderBy('name')->pluck('name', 'id'),
         ]);
@@ -120,5 +135,56 @@ class ProductController extends Controller
             $product->variants()->delete();
             $product->delete();
         }), 'products.index', 'product');
+    }
+
+    /**
+     * Every field defaults to "Keep Original" (empty value / mode "keep") and is left untouched.
+     * Only fields given a new value change; optional fields (dispatch date, threshold, badge) can be cleared explicitly.
+     */
+    public function bulkUpdate(Request $request)
+    {
+        $set1 = fn (string $f) => $request->filled($f);
+        $mode = fn (string $f) => $request->input($f.'_mode', 'keep');
+
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:'.self::ALL_MAX],
+            'ids.*' => ['integer', 'distinct', 'exists:products,id'],
+            'availability' => ['nullable', Rule::in(['in_stock', 'out_of_stock', 'preorder', 'coming_soon'])],
+            'release_date_mode' => ['nullable', Rule::in(['keep', 'set', 'clear'])],
+            'release_date' => [$mode('release_date') === 'set' ? 'required' : 'nullable', 'date'],
+            'low_stock_threshold_mode' => ['nullable', Rule::in(['keep', 'set', 'clear'])],
+            'low_stock_threshold' => [$mode('low_stock_threshold') === 'set' ? 'required' : 'nullable', 'integer', 'min:0', 'max:1000000'],
+            'status' => ['nullable', Rule::in(['draft', 'active', 'inactive', 'archived'])],
+            'visibility' => ['nullable', Rule::in(['visible', 'hidden'])],
+            'badge' => ['nullable', Rule::in(array_merge(['__clear__'], array_keys(self::BADGES)))],
+        ], [
+            'ids.required' => 'Select at least one product.',
+            'release_date.required' => 'Enter the new dispatch date, or choose Keep Original / Clear.',
+            'low_stock_threshold.required' => 'Enter the new threshold, or choose Keep Original / Clear.',
+        ]);
+
+        $set = [];
+        foreach (['availability', 'status', 'visibility'] as $f) {
+            if ($set1($f)) {
+                $set[$f] = $data[$f];
+            }
+        }
+        if ($mode('release_date') !== 'keep') {
+            $set['preorder_release_date'] = $mode('release_date') === 'set' ? $data['release_date'] : null;
+        }
+        if ($mode('low_stock_threshold') !== 'keep') {
+            $set['low_stock_threshold'] = $mode('low_stock_threshold') === 'set' ? (int) $data['low_stock_threshold'] : null;
+        }
+        if ($set1('badge')) {
+            $set['badge'] = $data['badge'] === '__clear__' ? null : json_encode(['type' => $data['badge'], 'label' => self::BADGES[$data['badge']]]);
+        }
+
+        if (! $set) {
+            throw ValidationException::withMessages(['fields' => 'Choose a new value for at least one field; everything is set to Keep Original.']);
+        }
+
+        $count = DB::transaction(fn () => Product::whereIn('id', $data['ids'])->update($set + ['updated_by' => auth('admin')->id()]));
+
+        return back()->with('success', "Updated {$count} product".($count === 1 ? '' : 's').'.');
     }
 }

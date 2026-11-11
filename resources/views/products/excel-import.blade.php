@@ -12,8 +12,9 @@
     <div class="card mb-4">
       <div class="card-header border-bottom py-3"><h5 class="card-title mb-0 fs-6">1. Download the template</h5></div>
       <div class="card-body pt-3">
-        <p class="fs-8 text-muted">Use the template as supplied: do not rename sheets or column headers (row 4). Data starts at row 5. Yellow <code>EXAMPLE-</code> rows are ignored.</p>
-        <a href="{{ route('products.excel-import.template') }}" class="btn btn-outline-secondary d-inline-flex align-items-center gap-1"><i class="mdi mdi-download fs-5"></i> Download Excel Template</a>
+        <p class="fs-8 text-muted">Use the template as supplied: do not rename sheets or column headers (row 4). The yellow example rows only show how to fill each sheet.</p>
+        <div class="alert alert-warning fs-8 py-2"><strong>Before uploading, delete every example row</strong> on every sheet (Products, Colors, Variants, Images and the Size_Guide sheets). Only your real product data may be in the file: example rows are <strong>not</strong> skipped and are validated and imported like any other row.</div>
+        <a href="{{ route('products.excel-import.template') }}" class="d-inline-flex align-items-center gap-1 fs-8 fw-medium text-decoration-none py-1" style="color: var(--beige-text-dark);" download><i class="mdi mdi-download fs-6" aria-hidden="true"></i><span class="text-decoration-underline">Download Excel Template</span></a>
       </div>
     </div>
 
