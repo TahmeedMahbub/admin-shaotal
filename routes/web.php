@@ -17,6 +17,8 @@ use App\Http\Controllers\OrderController;
 use App\Http\Controllers\PageController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ProductExcelImportController;
+use App\Http\Controllers\ProductImageAiController;
+use App\Http\Controllers\ProductImageLibraryController;
 use App\Http\Controllers\ProductImportController;
 use App\Http\Controllers\ProductImportImageController;
 use App\Http\Controllers\ReviewController;
@@ -82,6 +84,27 @@ Route::middleware('auth:admin')->group(function () {
     Route::resource('wishlists', WishlistController::class)->only(['index', 'create', 'store', 'show', 'destroy'])->parameters(['wishlists' => 'wishlist']);
     Route::resource('subscribers', SubscriberController::class);
     Route::resource('contacts', ContactController::class);
+
+    Route::middleware('can:manage-product-images')->prefix('image-library')->name('image-library.')->group(function () {
+        Route::get('/', [ProductImageLibraryController::class, 'index'])->name('index');
+        Route::get('duplicates', [ProductImageLibraryController::class, 'duplicates'])->name('duplicates');
+        Route::get('activity', [ProductImageLibraryController::class, 'activity'])->name('activity');
+        Route::get('products', [ProductImageLibraryController::class, 'products'])->name('products');
+        Route::get('cloudinary-assets', [ProductImageLibraryController::class, 'cloudinaryAssets'])->name('cloudinary-assets');
+        Route::post('verify-url', [ProductImageLibraryController::class, 'verifyUrl'])->name('verify-url');
+        Route::post('check-bulk', [ProductImageLibraryController::class, 'checkBulk'])->name('check-bulk');
+        Route::post('migrate', [ProductImageLibraryController::class, 'migrate'])->name('migrate');
+        Route::get('ai-preview/{token}', [ProductImageAiController::class, 'preview'])->where('token', '[a-f0-9]{32}')->name('ai.preview');
+        Route::get('{image}', [ProductImageLibraryController::class, 'show'])->whereNumber('image')->name('show');
+        Route::get('{image}/source', [ProductImageLibraryController::class, 'source'])->whereNumber('image')->name('source');
+        Route::post('{image}/check', [ProductImageLibraryController::class, 'check'])->whereNumber('image')->name('check');
+        Route::put('{image}/url', [ProductImageLibraryController::class, 'updateUrl'])->whereNumber('image')->name('update-url');
+        Route::post('{image}/replace', [ProductImageLibraryController::class, 'replace'])->whereNumber('image')->name('replace');
+        Route::post('{image}/edited', [ProductImageLibraryController::class, 'saveEdited'])->whereNumber('image')->name('edited');
+        Route::post('{image}/ai', [ProductImageAiController::class, 'edit'])->whereNumber('image')->name('ai.edit');
+        Route::post('{image}/ai/save', [ProductImageAiController::class, 'save'])->whereNumber('image')->name('ai.save');
+        Route::delete('{image}', [ProductImageLibraryController::class, 'destroy'])->whereNumber('image')->name('destroy');
+    });
 
     Route::resource('offers', OfferController::class);
     Route::resource('pages', PageController::class);

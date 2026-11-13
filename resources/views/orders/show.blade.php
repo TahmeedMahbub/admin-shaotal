@@ -4,7 +4,9 @@
 
 @section('content')
 @php use App\Support\Fmt; @endphp
+@php $gift = \App\Support\GiftWrap::available() && $order->isGift(); @endphp
 <x-admin.page-header :title="'Order #'.$order->order_number" :subtitle="'Placed on '.($order->placed_at ?? $order->created_at)->format('M d, Y \a\t h:i A')">
+  @if ($gift)<x-admin.gift-badge class="align-self-center" />@endif
   <a href="{{ route('orders.index') }}" class="btn btn-outline-secondary">Back</a>
 </x-admin.page-header>
 
@@ -34,17 +36,20 @@
           <dt class="col-7">Subtotal</dt><dd class="col-5 text-end">{{ Fmt::money($order->subtotal) }}</dd>
           <dt class="col-7">Discount @if ($order->coupon_code)<span class="badge bg-label-success">{{ $order->coupon_code }}</span>@endif</dt><dd class="col-5 text-end">-{{ Fmt::money($order->discount_total) }}</dd>
           <dt class="col-7">Shipping</dt><dd class="col-5 text-end">{{ Fmt::money($order->shipping_total) }}</dd>
+          @if ($gift)<dt class="col-7">Gift wrapping ({{ (int) $order->gift_wrap_items_count }} {{ $order->gift_wrap_items_count == 1 ? 'item' : 'items' }})</dt><dd class="col-5 text-end">{{ Fmt::money($order->gift_wrap_fee) }}</dd>@endif
           <dt class="col-7">Tax</dt><dd class="col-5 text-end">{{ Fmt::money($order->tax_total) }}</dd>
           <dt class="col-7 fs-6">Total</dt><dd class="col-5 text-end fw-bold fs-6">{{ Fmt::money($order->grand_total) }}</dd>
         </dl>
       </div>
     </div>
 
+    @if ($gift)@include('orders.partials.gift')@endif
+
     <div class="card mb-4">
       <div class="card-header border-bottom py-3"><h5 class="card-title mb-0 fs-6">Order Timeline</h5></div>
       <div class="card-body pt-3">
         @forelse ($order->timeline as $t)
-          <div class="mb-3"><x-admin.badge :status="str_replace('payment:', '', $t->new_status)" />
+          <div class="mb-3">@if (str_starts_with($t->new_status, 'payment:'))<x-admin.badge :status="str_replace('payment:', '', $t->new_status)" />@else<x-admin.badge kind="order" :status="$t->new_status" />@endif
             @if (str_starts_with($t->new_status, 'payment:'))<small class="text-muted">(payment)</small>@endif
             <div><small class="text-muted">{{ $t->created_at->format('M d, Y \a\t h:i A') }} &bull; {{ $t->admin->name ?? 'Customer / system' }}@if ($t->note) &bull; {{ $t->note }}@endif</small></div></div>
         @empty
@@ -60,7 +65,10 @@
       <div class="card-body pt-3">
         <form method="POST" action="{{ route('orders.status', $order) }}" class="mb-3">@csrf
           <label class="form-label fw-bold fs-8">Order Status</label>
-          <select name="order_status" class="form-select mb-2">@foreach ($orderStatuses as $s)<option value="{{ $s }}" @selected($order->order_status === $s)>{{ ucwords($s) }}</option>@endforeach</select>
+          <select name="order_status" class="form-select mb-2">@foreach ($statusOptions as $v => $l)<option value="{{ $v }}" @selected($order->order_status === $v)>{{ $l }}</option>@endforeach</select>
+          @error('order_status')<div class="text-danger fs-8 mb-2">{{ $message }}</div>@enderror
+          @if (! $statusOptions || count($statusOptions) === 1)<div class="text-muted fs-8 mb-2">This order is {{ \App\Support\OrderStatus::label($order->order_status) }}; no further status changes are available.</div>@endif
+          @if ($unavailableStatuses)<div class="text-muted fs-8 mb-2">Not yet available in the database: {{ collect($unavailableStatuses)->map(fn ($s) => \App\Support\OrderStatus::label($s))->implode(', ') }}. Run the order-status SQL in sql/proposed_changes.sql.</div>@endif
           <input type="text" name="note" class="form-control mb-2" maxlength="500" placeholder="Optional note for the timeline">
           <button class="btn btn-beige w-100">Update Status</button>
         </form>
@@ -81,7 +89,7 @@
         <hr>
         <div class="fw-bold mb-1">Shipping ({{ ucfirst($order->fulfillment_type) }})</div>
         <div>{{ $order->shipping_street_address }}<br>{{ $order->shipping_suburb }} {{ $order->shipping_state }} {{ $order->shipping_postcode }}</div>
-        @if ($order->customer_note)<hr><div class="fw-bold mb-1">Customer note</div><div>{{ $order->customer_note }}</div>@endif
+        @if ($order->customer_note)<hr><div class="fw-bold mb-1">Customer order note</div><div>{{ $order->customer_note }}</div>@endif
       </div>
     </div>
 

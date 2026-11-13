@@ -6,8 +6,9 @@
   use App\Support\Fmt;
   $totalOrders = max(1, $statusCounts->sum());
   $statusMeta = [
-    'pending' => ['mdi-clock-outline', 'warning'], 'confirmed' => ['mdi-check-circle-outline', 'info'], 'processing' => ['mdi-cog-sync-outline', 'info'],
-    'shipped' => ['mdi-truck-delivery-outline', 'primary'], 'delivered' => ['mdi-package-variant-closed-check', 'success'],
+    'pending' => ['mdi-clock-outline', 'warning'], 'confirmed' => ['mdi-check-circle-outline', 'info'], 'processing' => ['mdi-cog-sync-outline', 'warning'],
+    'ready_for_dispatch' => ['mdi-package-variant', 'warning'], 'shipped' => ['mdi-truck-delivery-outline', 'primary'], 'in_transit' => ['mdi-truck-fast-outline', 'primary'],
+    'arrived_at_hub' => ['mdi-warehouse', 'primary'], 'out_for_delivery' => ['mdi-moped-outline', 'primary'], 'delivered' => ['mdi-package-variant-closed-check', 'success'],
     'cancelled' => ['mdi-close-circle-outline', 'danger'], 'returned' => ['mdi-undo-variant', 'danger'],
   ];
 @endphp
@@ -63,7 +64,7 @@
           @php $n = (int) ($statusCounts[$status] ?? 0); $pct = round($n / $totalOrders * 100); @endphp
           <div>
             <div class="d-flex align-items-center justify-content-between mb-1">
-              <span class="fs-8 fw-medium text-dark"><i class="mdi {{ $icon }} me-1 text-{{ $color }}"></i> {{ ucfirst($status) }}</span>
+              <span class="fs-8 fw-medium text-dark"><i class="mdi {{ $icon }} me-1 text-{{ $color }}"></i> {{ \App\Support\OrderStatus::label($status) }}</span>
               <span class="fs-8 fw-bold text-{{ $color }}">{{ $n }} orders ({{ $pct }}%)</span>
             </div>
             <div class="status-progress-bg"><div class="status-progress-bar bg-{{ $color }}" style="width: {{ $pct }}%;"></div></div>
@@ -91,7 +92,7 @@
                 <td>{{ $o->shipping_recipient_name }}</td>
                 <td class="text-muted">{{ \Illuminate\Support\Carbon::parse($o->created_at)->format('M d, Y') }}</td>
                 <td class="fw-bold">{{ Fmt::money($o->grand_total) }}</td>
-                <td><x-admin.badge :status="$o->order_status" /></td>
+                <td><x-admin.badge kind="order" :status="$o->order_status" /></td>
               </tr>
             @empty
               <tr><td colspan="5" class="text-center text-muted py-4">No orders yet.</td></tr>

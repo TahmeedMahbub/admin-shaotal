@@ -35,7 +35,7 @@ class CloudinaryImageService
             throw new ImageUploadException($validator->errors()->first('image'));
         }
 
-        return $this->send($file->getRealPath(), $folder);
+        return $this->send($file->getRealPath(), $folder)['secure_url'];
     }
 
     /**
@@ -44,6 +44,18 @@ class CloudinaryImageService
      * @throws ImageUploadException with a user-safe message
      */
     public function uploadFile(string $path, ?string $folder = null): string
+    {
+        return $this->uploadFileResult($path, $folder)['url'];
+    }
+
+    /**
+     * Like uploadFile() but also returns what Cloudinary reports about the stored asset.
+     *
+     * @return array{url: string, public_id: ?string, width: ?int, height: ?int, bytes: ?int, format: ?string}
+     *
+     * @throws ImageUploadException
+     */
+    public function uploadFileResult(string $path, ?string $folder = null): array
     {
         $mime = is_file($path) ? (new \finfo(FILEINFO_MIME_TYPE))->file($path) : false;
         $allowed = array_map(fn ($e) => $e === 'jpg' ? 'image/jpeg' : 'image/'.$e, config('cloudinary.allowed_mimes'));
@@ -54,10 +66,17 @@ class CloudinaryImageService
             throw new ImageUploadException('The image is larger than '.(config('cloudinary.max_kb') / 1024).' MB.');
         }
 
-        return $this->send($path, $folder);
+        $r = $this->send($path, $folder);
+
+        return [
+            'url' => $r['secure_url'], 'public_id' => $r['public_id'] ?? null,
+            'width' => isset($r['width']) ? (int) $r['width'] : null, 'height' => isset($r['height']) ? (int) $r['height'] : null,
+            'bytes' => isset($r['bytes']) ? (int) $r['bytes'] : null, 'format' => $r['format'] ?? null,
+        ];
     }
 
-    private function send(string $path, ?string $folder): string
+    /** @return array<string, mixed> the Cloudinary upload result, guaranteed to hold an https secure_url */
+    private function send(string $path, ?string $folder): array
     {
         if (! config('cloudinary.cloud_name') || ! config('cloudinary.api_key') || ! config('cloudinary.api_secret')) {
             throw new ImageUploadException('Image upload is not configured.');
@@ -85,7 +104,7 @@ class CloudinaryImageService
             throw new ImageUploadException('The image could not be uploaded. Please try again.');
         }
 
-        return $url;
+        return $result;
     }
 
     private function sdkUploader(): Closure

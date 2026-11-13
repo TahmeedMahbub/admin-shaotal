@@ -8,8 +8,9 @@
     @if ($statuses)
       <select name="{{ $statusName }}" class="form-select" style="max-width: 200px;" onchange="this.form.submit()">
         <option value="">All statuses</option>
-        @foreach ($statuses as $s)
-          <option value="{{ $s }}" @selected(request($statusName) === $s)>{{ ucwords(str_replace('_', ' ', $s)) }}</option>
+        @foreach ($statuses as $k => $s)
+          @php $value = is_int($k) ? $s : $k; $text = is_int($k) ? ucwords(str_replace('_', ' ', $s)) : $s; @endphp
+          <option value="{{ $value }}" @selected(request($statusName) === $value)>{{ $text }}</option>
         @endforeach
       </select>
     @endif

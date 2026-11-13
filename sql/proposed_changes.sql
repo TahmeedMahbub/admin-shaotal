@@ -244,3 +244,87 @@ UPDATE product_import_items
 
 ALTER TABLE product_import_items
   MODIFY status ENUM('queued','processing','needs_review','ready','draft_saved','published','duplicate','failed') NOT NULL DEFAULT 'queued';
+
+
+/* ==========================================================================================
+ PRODUCT IMAGE LIBRARY (Content > Product Image Library)
+ Purpose   : product_images only holds image_url; the library needs inspected metadata, health-check results and an
+             audit trail. Two NEW tables, no change to any existing table. The storefront never reads them.
+ Safety    : additive only. The library page still lists images if these are missing (health = "Not checked") but all
+             write actions (change URL, replace, edit, AI edit, migrate, delete) refuse to run without the activity table.
+ product_image_meta     : one row per image. url_hash = SHA1(product_images.image_url) at inspection time; the library
+                          ignores a row whose hash no longer matches, so URL edits made elsewhere never show stale data.
+ product_image_activity : audit log. image_id/product_id are deliberately NOT foreign keys so history survives deletes.
+========================================================================================== */
+CREATE TABLE IF NOT EXISTS product_image_meta (
+ image_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+ url_hash CHAR(40) NOT NULL,
+ health ENUM('valid','broken') NOT NULL,
+ http_status SMALLINT UNSIGNED NULL,
+ error_code VARCHAR(30) NULL,
+ error_message VARCHAR(255) NULL,
+ width INT UNSIGNED NULL,
+ height INT UNSIGNED NULL,
+ file_size INT UNSIGNED NULL,
+ format VARCHAR(12) NULL,
+ content_hash CHAR(64) NULL,
+ checked_at DATETIME NOT NULL,
+ INDEX(health, checked_at),
+ INDEX(content_hash),
+ FOREIGN KEY(image_id) REFERENCES product_images(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS product_image_activity (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ image_id BIGINT UNSIGNED NULL,
+ product_id BIGINT UNSIGNED NULL,
+ action ENUM('uploaded','url_changed','replaced','edited','ai_edited','migrated','deleted') NOT NULL,
+ status ENUM('success','failed','skipped') NOT NULL DEFAULT 'success',
+ old_url VARCHAR(2048) NULL,
+ new_url VARCHAR(2048) NULL,
+ message VARCHAR(500) NULL,
+ details JSON NULL,
+ admin_id BIGINT UNSIGNED NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ INDEX(image_id, created_at),
+ INDEX(product_id),
+ INDEX(action, status, created_at),
+ INDEX(created_at),
+ FOREIGN KEY(admin_id) REFERENCES admin_users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+-- =====================================================================================================================
+-- ORDER STATUS PROGRESSION (run manually; adds four fulfilment stages to orders.order_status)
+-- Display labels: pending=Order Placed, confirmed=Order Confirmed, processing=Processing, ready_for_dispatch=Ready for
+-- Dispatch, shipped=Dispatched, in_transit=In Transit, arrived_at_hub=Arrived at Delivery Hub, out_for_delivery=Out for
+-- Delivery, delivered=Delivered; cancelled / returned unchanged. Existing values and rows are not touched (new values are
+-- appended, so MySQL can do this in place). Payment status (orders.payment_status) is a separate column and unchanged.
+-- ORDER MATTERS: the storefront's App\Support\OrderStatus only knows the original 7 values, so update it (see
+-- docs/order-status-storefront-handoff.md) BEFORE staff start using the four new stages, or customers will see the wrong
+-- progress on their order page.
+-- =====================================================================================================================
+ALTER TABLE orders
+  MODIFY order_status ENUM('pending','confirmed','processing','shipped','delivered','cancelled','returned',
+                           'ready_for_dispatch','in_transit','arrived_at_hub','out_for_delivery')
+  NOT NULL DEFAULT 'pending', ALGORITHM=INSTANT;
+
+
+-- =====================================================================================================================
+-- GIFT WRAPPING (run manually, locally first; the storefront writes these, the admin only reads them)
+-- Existing orders keep the defaults (not gift, fee 0), so history is untouched. ALGORITHM=INSTANT: no table rebuild.
+-- Contract with the storefront (see docs/gift-wrapping-storefront-contract.md):
+--   * the fee is computed ONCE by the storefront at checkout and stored in orders.gift_wrap_fee; the admin never recalculates it
+--   * orders.grand_total INCLUDES gift_wrap_fee: grand_total = subtotal - discount_total + shipping_total + tax_total + gift_wrap_fee
+--   * order_items.gift_wrap_qty = how many units of that line are wrapped (0..quantity); orders.gift_wrap_items_count = SUM of them
+--   * orders.gift_message is separate from orders.customer_note (the delivery/order note)
+-- =====================================================================================================================
+ALTER TABLE orders
+  ADD COLUMN gift_wrap_requested   TINYINT(1)     NOT NULL DEFAULT 0 AFTER customer_note,
+  ADD COLUMN gift_wrap_items_count INT UNSIGNED   NOT NULL DEFAULT 0 AFTER gift_wrap_requested,
+  ADD COLUMN gift_wrap_fee         DECIMAL(12,2)  NOT NULL DEFAULT 0 AFTER gift_wrap_items_count,
+  ADD COLUMN gift_message          VARCHAR(500)   NULL AFTER gift_wrap_fee, ALGORITHM=INSTANT;
+
+ALTER TABLE order_items
+  ADD COLUMN gift_wrap_qty INT UNSIGNED NOT NULL DEFAULT 0 AFTER quantity, ALGORITHM=INSTANT;
+-- If INSTANT is refused on your MySQL build, drop the ALGORITHM clause (brief lock).

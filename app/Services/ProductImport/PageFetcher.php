@@ -2,6 +2,7 @@
 
 namespace App\Services\ProductImport;
 
+use App\Services\Media\ImageUrl;
 use Closure;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
@@ -97,16 +98,16 @@ class PageFetcher
 
             $status = $response->status();
             if ($status === 404 || $status === 410) {
-                throw new ImportException("The page was not found (HTTP $status).", false);
+                throw new ImportException("The page was not found (HTTP $status).", false, $status);
             }
             if (in_array($status, [401, 403, 451], true)) {
-                throw new ImportException("The site refused access (HTTP $status).", false);
+                throw new ImportException("The site refused access (HTTP $status).", false, $status);
             }
             if ($status === 429 || $status >= 500) {
-                throw new ImportException("The site is busy or failing (HTTP $status).");
+                throw new ImportException("The site is busy or failing (HTTP $status).", true, $status);
             }
             if (! $response->successful()) {
-                throw new ImportException("Unexpected response (HTTP $status).", false);
+                throw new ImportException("Unexpected response (HTTP $status).", false, $status);
             }
             if (strlen($response->body()) > $maxBytes) {
                 throw new ImportException('The file is too large.', false);
@@ -136,8 +137,10 @@ class PageFetcher
         if (! $ips) {
             throw new ImportException('The domain could not be resolved.');
         }
+        // Our own hosts (storefront/admin, e.g. *.test on a dev machine) may resolve to private addresses.
+        $trusted = in_array(strtolower($host), ImageUrl::localHosts(), true);
         foreach ($ips as $ip) {
-            if (! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+            if (! $trusted && ! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
                 throw new ImportException('That address is not allowed.', false);
             }
         }

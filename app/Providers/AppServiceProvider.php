@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Models\AdminUser;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\SizeGuide;
@@ -9,6 +10,7 @@ use App\Models\SizeGuideValue;
 use App\Models\Subcategory;
 use App\Support\ProductLookups;
 use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -27,6 +29,9 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Paginator::useBootstrapFive();
+
+        // There is no role model yet: any active admin may manage product images. Tighten here when roles exist.
+        Gate::define('manage-product-images', fn ($user) => $user instanceof AdminUser && $user->status === 'active');
 
         foreach ([Category::class, Subcategory::class, Brand::class, SizeGuide::class, SizeGuideValue::class] as $model) {
             $model::saved(fn () => ProductLookups::flush());
