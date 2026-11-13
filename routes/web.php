@@ -13,6 +13,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\HomepageController;
 use App\Http\Controllers\NavigationController;
 use App\Http\Controllers\OfferController;
+use App\Http\Controllers\OrderBulkController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\PageController;
 use App\Http\Controllers\ProductController;
@@ -67,6 +68,9 @@ Route::middleware('auth:admin')->group(function () {
     Route::resource('brands', BrandController::class)->except('show');
     Route::resource('size-guides', SizeGuideController::class)->parameters(['size-guides' => 'size_guide']);
 
+    Route::post('orders/bulk/preview', [OrderBulkController::class, 'preview'])->name('orders.bulk.preview');
+    Route::post('orders/bulk/apply', [OrderBulkController::class, 'apply'])->name('orders.bulk.apply');
+    Route::post('orders/bulk/export', [OrderBulkController::class, 'export'])->name('orders.bulk.export');
     Route::resource('orders', OrderController::class)->only(['index', 'show']);
     Route::post('orders/{order}/status', [OrderController::class, 'updateStatus'])->name('orders.status');
     Route::post('orders/{order}/payment', [OrderController::class, 'updatePayment'])->name('orders.payment');

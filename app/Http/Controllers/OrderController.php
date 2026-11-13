@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\BulkOrderRequest;
 use App\Models\Order;
 use App\Models\OrderTimeline;
+use App\Services\Orders\BulkOrderService;
 use App\Support\GiftWrap;
 use App\Support\OrderStatus;
 use Illuminate\Http\Request;
@@ -17,22 +19,25 @@ class OrderController extends Controller
 
     public function index(Request $request)
     {
-        $from = match ($request->range) {
-            'today' => now()->startOfDay(), '7d' => now()->subDays(7), '30d' => now()->subDays(30), 'month' => now()->startOfMonth(), default => null,
-        };
+        $filters = $request->only(BulkOrderRequest::FILTER_KEYS);
 
         $rows = Order::query()
-            ->select('id', 'order_number', 'customer_id', 'shipping_recipient_name', 'customer_email', 'grand_total', 'payment_status', 'order_status', 'created_at', ...GiftWrap::listColumns())
+            ->select('id', 'order_number', 'customer_id', 'shipping_recipient_name', 'shipping_phone', 'customer_email', 'grand_total', 'payment_status', 'order_status', 'created_at', ...GiftWrap::listColumns())
             ->withSum('items as items_qty', 'quantity')
-            ->when($request->q, fn ($q, $v) => $q->where(fn ($w) => $w->where('order_number', 'like', "%$v%")->orWhere('shipping_recipient_name', 'like', "%$v%")->orWhere('customer_email', 'like', "%$v%")))
-            ->when($request->order_status, fn ($q, $v) => $q->where('order_status', $v))
-            ->when($request->gift && GiftWrap::available(), fn ($q) => $q->where('gift_wrap_requested', 1))
-            ->when($request->payment_status, fn ($q, $v) => $q->where('payment_status', $v))
-            ->when($from, fn ($q) => $q->where('created_at', '>=', $from))
+            ->filter($filters)
             ->when($request->sort === 'oldest', fn ($q) => $q->oldest('id'), fn ($q) => $request->sort === 'amount' ? $q->orderByDesc('grand_total') : $q->latest('id'))
             ->paginate($this->perPage())->withQueryString();
 
-        return view('orders.index', ['rows' => $rows, 'orderStatuses' => OrderStatus::all(), 'paymentStatuses' => self::PAYMENT_STATUSES]);
+        // One grouped query for the header counts and the status tabs (never per-row counts).
+        $counts = Order::query()->selectRaw('order_status, COUNT(*) c')->groupBy('order_status')->pluck('c', 'order_status')->all();
+
+        return view('orders.index', [
+            'rows' => $rows, 'orderStatuses' => OrderStatus::all(), 'paymentStatuses' => self::PAYMENT_STATUSES,
+            'counts' => $counts, 'filters' => $filters,
+            'methods' => Order::query()->whereNotNull('payment_method')->distinct()->orderBy('payment_method')->pluck('payment_method'),
+            'bulkPaymentTargets' => BulkOrderService::PAYMENT_TARGETS,
+            'bulkStatuses' => array_intersect_key(OrderStatus::all(), array_flip(OrderStatus::supported())),
+        ]);
     }
 
     public function show(Order $order)

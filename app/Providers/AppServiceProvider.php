@@ -33,6 +33,9 @@ class AppServiceProvider extends ServiceProvider
         // There is no role model yet: any active admin may manage product images. Tighten here when roles exist.
         Gate::define('manage-product-images', fn ($user) => $user instanceof AdminUser && $user->status === 'active');
 
+        // Same stance as above: no role model yet, any active admin may manage orders (single and bulk).
+        Gate::define('manage-orders', fn ($user) => $user instanceof AdminUser && $user->status === 'active');
+
         foreach ([Category::class, Subcategory::class, Brand::class, SizeGuide::class, SizeGuideValue::class] as $model) {
             $model::saved(fn () => ProductLookups::flush());
             $model::deleted(fn () => ProductLookups::flush());
