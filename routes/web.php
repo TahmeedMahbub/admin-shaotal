@@ -6,6 +6,7 @@ use App\Http\Controllers\BannerController;
 use App\Http\Controllers\BrandController;
 use App\Http\Controllers\BulkOrderController;
 use App\Http\Controllers\CategoryController;
+use App\Http\Controllers\ConfigDataController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\CouponController;
 use App\Http\Controllers\CustomerController;
@@ -67,6 +68,15 @@ Route::middleware('auth:admin')->group(function () {
     Route::resource('subcategories', SubcategoryController::class)->except('show');
     Route::resource('brands', BrandController::class)->except('show');
     Route::resource('size-guides', SizeGuideController::class)->parameters(['size-guides' => 'size_guide']);
+
+    // Storefront configuration: add + edit only (no delete: the storefront needs every key to stay).
+    Route::middleware('can:manage-config')->group(function () {
+        Route::get('storefront-config', [ConfigDataController::class, 'index'])->name('storefront-config.index');
+        Route::get('storefront-config/create', [ConfigDataController::class, 'create'])->name('storefront-config.create');
+        Route::post('storefront-config', [ConfigDataController::class, 'store'])->name('storefront-config.store');
+        Route::get('storefront-config/{key}/edit', [ConfigDataController::class, 'edit'])->where('key', '[a-z0-9_]+')->name('storefront-config.edit');
+        Route::put('storefront-config/{key}', [ConfigDataController::class, 'update'])->where('key', '[a-z0-9_]+')->name('storefront-config.update');
+    });
 
     Route::post('orders/bulk/preview', [OrderBulkController::class, 'preview'])->name('orders.bulk.preview');
     Route::post('orders/bulk/apply', [OrderBulkController::class, 'apply'])->name('orders.bulk.apply');

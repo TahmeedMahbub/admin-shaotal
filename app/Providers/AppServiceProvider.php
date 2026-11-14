@@ -36,6 +36,9 @@ class AppServiceProvider extends ServiceProvider
         // Same stance as above: no role model yet, any active admin may manage orders (single and bulk).
         Gate::define('manage-orders', fn ($user) => $user instanceof AdminUser && $user->status === 'active');
 
+        // Storefront configuration (fees, payments, wording) is business-critical: active admins only; tighten when roles exist.
+        Gate::define('manage-config', fn ($user) => $user instanceof AdminUser && $user->status === 'active');
+
         foreach ([Category::class, Subcategory::class, Brand::class, SizeGuide::class, SizeGuideValue::class] as $model) {
             $model::saved(fn () => ProductLookups::flush());
             $model::deleted(fn () => ProductLookups::flush());

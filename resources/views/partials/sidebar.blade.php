@@ -15,7 +15,7 @@
     ['Content', 'mdi-web', null, [
       ['Banners', 'banners.*', 'banners.index'], ['Homepage', 'homepage.*', 'homepage.edit'],
       ['Pages', 'pages.*', 'pages.index'], ['Navigation', 'navigation.*', 'navigation.index'],
-      ['Site Content', 'site-contents.*', 'site-contents.index'], ['Product Image Library', 'image-library.*', 'image-library.index']]],
+      ['Site Content', 'site-contents.*', 'site-contents.index'], ['Product Image Library', 'image-library.*', 'image-library.index'], ['Storefront Config', 'storefront-config.*', 'storefront-config.index']]],
     ['Engagement', 'mdi-star-outline', null, [
       ['Reviews', 'reviews.*', 'reviews.index'], ['Wishlist', 'wishlists.*', 'wishlists.index'],
       ['Subscribers', 'subscribers.*', 'subscribers.index'], ['Contacts', 'contacts.*', 'contacts.index']]],
