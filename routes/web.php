@@ -85,6 +85,7 @@ Route::middleware('auth:admin')->group(function () {
     Route::post('orders/{order}/status', [OrderController::class, 'updateStatus'])->name('orders.status');
     Route::post('orders/{order}/payment', [OrderController::class, 'updatePayment'])->name('orders.payment');
     Route::post('orders/{order}/note', [OrderController::class, 'updateNote'])->name('orders.note');
+    Route::post('orders/{order}/order-note', [OrderController::class, 'updateOrderNote'])->name('orders.order-note');
     Route::resource('customers', CustomerController::class)->only(['index', 'show', 'edit', 'update']);
     Route::resource('abandoned-carts', AbandonedCartController::class)->only(['index', 'show', 'update'])->parameters(['abandoned-carts' => 'cart']);
 

@@ -56,7 +56,7 @@ class OrderStatusTest extends TestCase
         DB::table('order_timeline')->insert(['order_id' => $id, 'old_status' => null, 'new_status' => 'pending', 'created_at' => '2026-01-02 03:04:05']);
 
         foreach (array_slice(array_keys(OrderStatus::STEPS), 1) as $status) {
-            $this->post("/orders/$id/status", ['order_status' => $status, 'note' => 'step'])->assertSessionHasNoErrors();
+            $this->post("/orders/$id/status", ['order_status' => $status, 'status_note' => 'step'])->assertSessionHasNoErrors();
             $this->assertSame($status, DB::table('orders')->where('id', $id)->value('order_status'));
         }
 
@@ -145,5 +145,42 @@ class OrderStatusTest extends TestCase
         $this->assertStringContainsString('Pending', $html);
         $this->assertStringNotContainsString('Order Placed', $html);
         $this->assertStringContainsString('Order Placed', view('components.admin.badge', ['status' => 'pending', 'kind' => 'order'])->render());
+    }
+
+    public function test_each_status_change_keeps_its_own_timeline_note_and_the_page_shows_them(): void
+    {
+        $id = $this->order();
+        $this->post("/orders/$id/status", ['order_status' => 'confirmed', 'status_note' => 'Called the customer'])->assertSessionHasNoErrors();
+        $this->post("/orders/$id/status", ['order_status' => 'processing', 'status_note' => 'Picking started'])->assertSessionHasNoErrors();
+
+        $this->assertSame(
+            ['confirmed' => 'Called the customer', 'processing' => 'Picking started'],
+            DB::table('order_timeline')->where('order_id', $id)->orderBy('id')->pluck('note', 'new_status')->all(),
+            'the first note survives the second status change'
+        );
+        $this->get("/orders/$id")->assertOk()->assertSee('Called the customer')->assertSee('Picking started');
+    }
+
+    public function test_a_timeline_note_without_a_status_change_is_refused_not_dropped(): void
+    {
+        $id = $this->order('confirmed');
+        $this->post("/orders/$id/status", ['order_status' => 'confirmed', 'status_note' => 'lost?'])->assertSessionHasErrors('status_note');
+        $this->post("/orders/$id/status", ['order_status' => 'confirmed'])->assertSessionHasNoErrors();
+        $this->assertSame(0, DB::table('order_timeline')->where('order_id', $id)->count());
+    }
+
+    public function test_order_note_is_saved_on_the_order_prefilled_and_overwritten(): void
+    {
+        $id = $this->order();
+        $this->post("/orders/$id/order-note", ['note' => 'Leave at the back door'])->assertSessionHasNoErrors();
+        $this->assertSame('Leave at the back door', DB::table('orders')->where('id', $id)->value('order_note'));
+        $this->assertStringContainsString('>Leave at the back door</textarea>', $this->get("/orders/$id")->assertOk()->getContent());
+
+        $this->post("/orders/$id/order-note", ['note' => 'Ring first'])->assertSessionHasNoErrors();
+        $this->assertSame('Ring first', DB::table('orders')->where('id', $id)->value('order_note'));
+        $this->assertSame(0, DB::table('order_timeline')->where('order_id', $id)->count(), 'the order note never writes timeline rows');
+
+        $this->post("/orders/$id/status", ['order_status' => 'confirmed', 'status_note' => 'ok'])->assertSessionHasNoErrors();
+        $this->assertSame('Ring first', DB::table('orders')->where('id', $id)->value('order_note'), 'a status change leaves the order note alone');
     }
 }

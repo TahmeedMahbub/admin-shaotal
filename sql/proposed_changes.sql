@@ -328,3 +328,13 @@ ALTER TABLE orders
 ALTER TABLE order_items
   ADD COLUMN gift_wrap_qty INT UNSIGNED NOT NULL DEFAULT 0 AFTER quantity, ALGORITHM=INSTANT;
 -- If INSTANT is refused on your MySQL build, drop the ALGORITHM clause (brief lock).
+
+
+-- =====================================================================================================================
+-- GENERAL ORDER NOTE (run manually, locally first). ALREADY PRESENT on the remote hishabiz_ecom; skip it there.
+-- orders.order_note = the current, editable general note for an order (Order Note card on the admin order page).
+-- It is separate from order_timeline.note (one historical note per status change), orders.customer_note (written by
+-- the customer at checkout) and orders.admin_note (Internal Note card). Nullable, so existing orders are untouched.
+-- =====================================================================================================================
+ALTER TABLE orders
+  ADD COLUMN order_note TEXT NULL AFTER admin_note, ALGORITHM=INSTANT;

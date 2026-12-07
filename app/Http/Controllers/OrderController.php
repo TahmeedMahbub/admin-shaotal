@@ -10,6 +10,7 @@ use App\Support\GiftWrap;
 use App\Support\OrderStatus;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -54,22 +55,42 @@ class OrderController extends Controller
 
     public function updateStatus(Request $request, Order $order)
     {
-        $data = $request->validate(['order_status' => ['required', 'string'], 'note' => ['nullable', 'string', 'max:500']]);
+        $data = $request->validate(['order_status' => ['required', 'string'], 'status_note' => ['nullable', 'string', 'max:500']]);
 
-        if ($data['order_status'] !== $order->order_status) {
-            // Forward-only progression; cancelled / returned are final. Re-checked under a row lock so two admins cannot race.
-            DB::transaction(function () use ($order, $data) {
-                $order = Order::lockForUpdate()->findOrFail($order->id);
-                if (! OrderStatus::canTransition($order->order_status, $data['order_status'])) {
-                    throw ValidationException::withMessages(['order_status' => 'An order cannot move from '.OrderStatus::label($order->order_status).' to '.OrderStatus::label($data['order_status']).'.']);
-                }
-                $old = $order->order_status;
-                $order->update(['order_status' => $data['order_status'], 'cancelled_at' => $data['order_status'] === 'cancelled' ? now() : $order->cancelled_at]);
-                OrderTimeline::create(['order_id' => $order->id, 'old_status' => $old, 'new_status' => $data['order_status'], 'note' => $data['note'] ?? null, 'changed_by_admin_id' => auth('admin')->id()]);
-            });
+        if ($data['order_status'] === $order->order_status) {
+            // A timeline note belongs to a status change; never drop one silently.
+            if (filled($data['status_note'] ?? null)) {
+                throw ValidationException::withMessages(['status_note' => 'Choose a new status to record this note in the timeline, or save it as the Order Note.']);
+            }
+
+            return back()->with('success', 'Order status unchanged.');
         }
 
+        // Forward-only progression; cancelled / returned are final. Re-checked under a row lock so two admins cannot race.
+        DB::transaction(function () use ($order, $data) {
+            $order = Order::lockForUpdate()->findOrFail($order->id);
+            if (! OrderStatus::canTransition($order->order_status, $data['order_status'])) {
+                throw ValidationException::withMessages(['order_status' => 'An order cannot move from '.OrderStatus::label($order->order_status).' to '.OrderStatus::label($data['order_status']).'.']);
+            }
+            $old = $order->order_status;
+            $order->update(['order_status' => $data['order_status'], 'cancelled_at' => $data['order_status'] === 'cancelled' ? now() : $order->cancelled_at]);
+            OrderTimeline::create(['order_id' => $order->id, 'old_status' => $old, 'new_status' => $data['order_status'], 'note' => $data['status_note'] ?? null, 'changed_by_admin_id' => auth('admin')->id()]);
+        });
+
         return back()->with('success', 'Order status updated.');
+    }
+
+    /** The general order note (orders.order_note): one editable value per order, overwritten on save. */
+    public function updateOrderNote(Request $request, Order $order)
+    {
+        if (! Schema::hasColumn('orders', 'order_note')) {
+            return back()->withErrors(['note' => 'orders.order_note does not exist yet. Run the GENERAL ORDER NOTE block in sql/proposed_changes.sql.']);
+        }
+
+        $data = $request->validate(['note' => ['nullable', 'string', 'max:5000']]);
+        $order->update(['order_note' => $data['note'] ?? null, 'updated_by' => auth('admin')->id()]);
+
+        return back()->with('success', 'Order note saved.');
     }
 
     public function updatePayment(Request $request, Order $order)

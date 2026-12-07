@@ -69,8 +69,15 @@
           @error('order_status')<div class="text-danger fs-8 mb-2">{{ $message }}</div>@enderror
           @if (! $statusOptions || count($statusOptions) === 1)<div class="text-muted fs-8 mb-2">This order is {{ \App\Support\OrderStatus::label($order->order_status) }}; no further status changes are available.</div>@endif
           @if ($unavailableStatuses)<div class="text-muted fs-8 mb-2">Not yet available in the database: {{ collect($unavailableStatuses)->map(fn ($s) => \App\Support\OrderStatus::label($s))->implode(', ') }}. Run the order-status SQL in sql/proposed_changes.sql.</div>@endif
-          <input type="text" name="note" class="form-control mb-2" maxlength="500" placeholder="Optional note for the timeline">
+          <input type="text" name="status_note" class="form-control mb-2" maxlength="500" value="{{ old('status_note') }}" placeholder="Optional note for this status change (timeline)">
+          @error('status_note')<div class="text-danger fs-8 mb-2">{{ $message }}</div>@enderror
           <button class="btn btn-beige w-100">Update Status</button>
+        </form>
+        <form method="POST" action="{{ route('orders.order-note', $order) }}" class="mb-3">@csrf
+          <label class="form-label fw-bold fs-8" for="order-note">Order Note</label>
+          <textarea id="order-note" name="note" rows="3" class="form-control mb-2" maxlength="5000" placeholder="General note for this order">{{ old('note', $order->order_note) }}</textarea>
+          @error('note')<div class="text-danger fs-8 mb-2">{{ $message }}</div>@enderror
+          <button class="btn btn-outline-beige w-100">Save Order Note</button>
         </form>
         <form method="POST" action="{{ route('orders.payment', $order) }}">@csrf
           <label class="form-label fw-bold fs-8">Payment Status</label>
