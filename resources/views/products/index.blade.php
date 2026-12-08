@@ -139,8 +139,31 @@
         <div class="text-danger fs-9 d-none" id="bulk-error"></div>
       </div>
       <div class="modal-footer border-top pt-2">
+        <button type="button" class="btn btn-sm btn-outline-danger me-auto" id="bulk-delete-open"><i class="mdi mdi-delete-outline"></i> Delete selected</button>
         <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
         <button type="submit" class="btn btn-sm btn-beige">Apply to selected</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal fade" id="bulkDeleteModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form method="POST" action="{{ route('products.bulk-destroy') }}" id="bulk-delete-form" class="modal-content">
+      @csrf
+      <div id="bulk-delete-ids"></div>
+      <div class="modal-header border-bottom pb-2">
+        <h5 class="modal-title fs-6 fw-bold text-danger">Delete products?</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body fs-8">
+        <p class="mb-2">Are you sure you want to delete <strong id="bulk-delete-count"></strong>? This cannot be undone.</p>
+        <label class="form-label mb-1" for="bulk-delete-confirm">To confirm, type <strong class="text-danger user-select-all" id="bulk-delete-phrase"></strong></label>
+        <input type="text" name="confirm_text" id="bulk-delete-confirm" class="form-control form-control-sm" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="modal-footer border-top pt-2">
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="bulk-delete-back">Back</button>
+        <button type="submit" class="btn btn-sm btn-danger" id="bulk-delete-submit" disabled><i class="mdi mdi-delete-outline"></i> Delete</button>
       </div>
     </form>
   </div>
@@ -194,6 +217,38 @@
       });
       err.textContent = msg; err.classList.toggle('d-none', !msg);
       if (msg || !confirm('Update ' + n + ' product' + (n === 1 ? '' : 's') + '? Only changed fields (' + ch.map(function (f) { return names[f]; }).join(', ') + ') will be applied.')) e.preventDefault();
+    });
+    // Bulk delete: a second modal that only submits when the typed phrase matches the selected count.
+    var delModalEl = document.getElementById('bulkDeleteModal'), delInput = document.getElementById('bulk-delete-confirm');
+    var checked = function () { return items().filter(function (c) { return c.checked; }); };
+    var phrase = function () { var n = checked().length; return 'delete ' + n + ' product' + (n === 1 ? '' : 's'); };
+    document.getElementById('bulk-delete-open').addEventListener('click', function () {
+      var n = checked().length;
+      if (!n) return;
+      document.getElementById('bulk-delete-count').textContent = n + ' product' + (n === 1 ? '' : 's');
+      document.getElementById('bulk-delete-phrase').textContent = phrase();
+      delInput.value = ''; delInput.placeholder = phrase();
+      document.getElementById('bulk-delete-submit').disabled = true;
+      bootstrap.Modal.getOrCreateInstance(document.getElementById('bulkModal')).hide();
+      bootstrap.Modal.getOrCreateInstance(delModalEl).show();
+    });
+    delModalEl.addEventListener('shown.bs.modal', function () { delInput.focus(); });
+    delInput.addEventListener('input', function () { document.getElementById('bulk-delete-submit').disabled = delInput.value.trim() !== phrase(); });
+    document.getElementById('bulk-delete-back').addEventListener('click', function () {
+      bootstrap.Modal.getOrCreateInstance(delModalEl).hide();
+      bootstrap.Modal.getOrCreateInstance(document.getElementById('bulkModal')).show();
+    });
+    document.getElementById('bulk-delete-form').addEventListener('submit', function (e) {
+      var sel = checked();
+      if (!sel.length || delInput.value.trim() !== phrase()) { e.preventDefault(); return; }
+      var box = document.getElementById('bulk-delete-ids');
+      box.innerHTML = '';
+      sel.forEach(function (c) {
+        var h = document.createElement('input');
+        h.type = 'hidden'; h.name = 'ids[]'; h.value = c.value;
+        box.appendChild(h);
+      });
+      document.getElementById('bulk-delete-submit').disabled = true;
     });
     document.getElementById('per-page').addEventListener('change', function () {
       var u = new URL(window.location.href);

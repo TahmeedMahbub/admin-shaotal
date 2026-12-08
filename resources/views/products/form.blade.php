@@ -239,6 +239,21 @@
         </div>
       </div>
 
+      <div class="card mb-4" id="cardProductInfo">
+        <div class="card-header border-bottom py-3"><h5 class="card-title mb-0 fs-6"><i class="mdi mdi-link-variant me-2 text-primary"></i> Product Info</h5></div>
+        <div class="card-body pt-3">
+          @php $sourceUrl = old('source_url', $product->info?->source_url ?? $product->source_url ?? ($importMode ? mb_substr($import->source_url, 0, 255) : null)); @endphp
+          <x-admin.field name="source_url" label="Source URL" type="url" :value="$sourceUrl" />
+          @if (preg_match('#^https?://#i', (string) $sourceUrl))
+            <div class="mb-3 fs-9"><a href="{{ $sourceUrl }}" target="_blank" rel="noopener noreferrer"><i class="mdi mdi-open-in-new me-1"></i>Open source page</a></div>
+          @endif
+          <div class="row g-2">
+            <div class="col-6"><x-admin.field name="bdt_price" label="BDT Price" type="number" step="0.01" min="0" :value="old('bdt_price', $product->info?->price)" /></div>
+            <div class="col-6"><x-admin.field name="bdt_selling_price" label="BDT Selling Price" type="number" step="0.01" min="0" :value="old('bdt_selling_price', $product->info?->selling_price)" /></div>
+          </div>
+        </div>
+      </div>
+
       <div class="card mb-4" id="cardStock">
         <div class="card-header border-bottom py-3"><h5 class="card-title mb-0 fs-6"><i class="mdi mdi-clipboard-text-outline me-2 text-primary"></i> Inventory &amp; SKU</h5></div>
         <div class="card-body pt-3">
@@ -249,11 +264,6 @@
             <small class="text-muted fs-9">Calculated from the matrix.</small>
           </div>
           <div id="simpleStock"><x-admin.field name="stock_qty" label="Base Stock Quantity" type="number" min="0" :value="$v('stock_qty')" help="Product-level inventory for products without variants." /></div>
-          @php $sourceUrl = old('source_url', $product->source_url ?? ($importMode ? mb_substr($import->source_url, 0, 255) : null)); @endphp
-          <x-admin.field name="source_url" label="Source URL" type="url" :value="$sourceUrl" />
-          @if (preg_match('#^https?://#i', (string) $sourceUrl))
-            <div class="mb-3 fs-9"><a href="{{ $sourceUrl }}" target="_blank" rel="noopener noreferrer"><i class="mdi mdi-open-in-new me-1"></i>Open source page</a></div>
-          @endif
           <x-admin.field name="availability" label="Stock Availability Status" type="select" :value="$v('availability')" :options="['in_stock' => 'In Stock', 'out_of_stock' => 'Out of Stock', 'preorder' => 'Pre-order', 'coming_soon' => 'Coming Soon']" required />
           <x-admin.field name="preorder_release_date" label="Estimated Dispatch / Release Date" type="date" :value="optional($product->preorder_release_date)->format('Y-m-d') ?? old('preorder_release_date')" />
           <x-admin.field name="low_stock_threshold" label="Low Stock Threshold" type="number" min="0" :value="$v('low_stock_threshold')" />

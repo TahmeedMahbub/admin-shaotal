@@ -9,6 +9,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Services\CloudinaryImageService;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -82,6 +83,7 @@ class ProductController extends Controller
         $copy->name = Str::limit($product->name, 200, '').' (Copy)';
         $copy->status = 'draft';
         $copy->setRelation('specification', $product->specification);
+        $copy->setRelation('info', $product->info);
 
         return view('products.form', array_merge($data, ['product' => $copy, 'state' => $state, 'duplicateOf' => $product]));
     }
@@ -186,5 +188,60 @@ class ProductController extends Controller
         $count = DB::transaction(fn () => Product::whereIn('id', $data['ids'])->update($set + ['updated_by' => auth('admin')->id()]));
 
         return back()->with('success', "Updated {$count} product".($count === 1 ? '' : 's').'.');
+    }
+
+    /** The exact phrase the admin must type to bulk-delete $n products, e.g. "delete 37 products". */
+    public static function bulkDeletePhrase(int $n): string
+    {
+        return 'delete '.$n.' product'.($n === 1 ? '' : 's');
+    }
+
+    /**
+     * Bulk delete from the Bulk Edit modal; the typed phrase must match the selected count.
+     * Same rules as destroy(): products referenced by orders (or carts, whose FK is RESTRICT) are archived, never deleted.
+     */
+    public function bulkDestroy(Request $request)
+    {
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:'.self::ALL_MAX],
+            'ids.*' => ['integer', 'distinct', 'exists:products,id'],
+            'confirm_text' => ['required', 'string', 'max:100'],
+        ], ['ids.required' => 'Select at least one product.', 'confirm_text.required' => 'Type the confirmation phrase to delete.']);
+
+        $ids = array_map('intval', $data['ids']);
+        $phrase = self::bulkDeletePhrase(count($ids));
+        if (trim($data['confirm_text']) !== $phrase) {
+            throw ValidationException::withMessages(['confirm_text' => "Type \"{$phrase}\" exactly to confirm."]);
+        }
+
+        $inUse = DB::table('order_items')->whereIn('product_id', $ids)->distinct()->pluck('product_id')
+            ->merge(DB::table('cart_items')->whereIn('product_id', $ids)->distinct()->pluck('product_id'))
+            ->map(fn ($id) => (int) $id)->unique()->values()->all();
+        $deletable = array_values(array_diff($ids, $inUse));
+
+        try {
+            DB::transaction(function () use ($inUse, $deletable) {
+                if ($inUse) {
+                    Product::whereIn('id', $inUse)->update(['status' => 'archived', 'visibility' => 'hidden', 'updated_by' => auth('admin')->id()]);
+                }
+                if ($deletable) {
+                    // Variants hold RESTRICT foreign keys on colours/sizes, so they must go before the product cascade runs.
+                    DB::table('product_variants')->whereIn('product_id', $deletable)->delete();
+                    Product::whereIn('id', $deletable)->delete();
+                }
+            });
+        } catch (QueryException $e) {
+            report($e);
+
+            return back()->with('error', 'Some selected products are in use and could not be deleted. Nothing was changed.');
+        }
+
+        $plural = fn (int $n) => $n.' product'.($n === 1 ? '' : 's');
+        $msg = 'Deleted '.$plural(count($deletable)).'.';
+        if ($inUse) {
+            $msg .= ' '.$plural(count($inUse)).' with orders or in carts '.(count($inUse) === 1 ? 'was' : 'were').' archived instead.';
+        }
+
+        return back()->with('success', $msg);
     }
 }

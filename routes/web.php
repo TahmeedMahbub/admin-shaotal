@@ -59,6 +59,7 @@ Route::middleware('auth:admin')->group(function () {
     Route::get('products/excel-import/{token}', [ProductExcelImportController::class, 'result'])->where('token', '[A-Za-z0-9]{32}')->name('products.excel-import.result');
     Route::get('products/excel-import/{token}/errors', [ProductExcelImportController::class, 'errors'])->where('token', '[A-Za-z0-9]{32}')->name('products.excel-import.errors');
     Route::post('products/bulk-update', [ProductController::class, 'bulkUpdate'])->name('products.bulk-update');
+    Route::post('products/bulk-delete', [ProductController::class, 'bulkDestroy'])->name('products.bulk-destroy');
     Route::post('products/upload-image', [ProductController::class, 'storeImage'])->name('products.upload-image');
     Route::get('products/{product}/duplicate', [ProductController::class, 'duplicate'])->name('products.duplicate');
     Route::resource('products', ProductController::class)->except('show');

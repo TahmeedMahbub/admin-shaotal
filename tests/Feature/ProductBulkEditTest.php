@@ -131,6 +131,57 @@ class ProductBulkEditTest extends TestCase
         $this->assertSame('active', $this->row($this->ids[0])->status);
     }
 
+    public function test_bulk_delete_requires_the_exact_phrase_for_the_selected_count(): void
+    {
+        foreach (['', 'delete 2 products', 'Delete 3 Products', 'delete 3 product', 'yes'] as $text) {
+            $this->post('/products/bulk-delete', ['ids' => $this->ids, 'confirm_text' => $text])->assertSessionHasErrors('confirm_text');
+        }
+        $this->assertSame(3, DB::table('products')->whereIn('id', $this->ids)->count());
+
+        $this->post('/products/bulk-delete', ['ids' => [$this->ids[0]], 'confirm_text' => 'delete 1 products'])->assertSessionHasErrors('confirm_text');
+        $this->post('/products/bulk-delete', ['confirm_text' => 'delete 0 products'])->assertSessionHasErrors('ids');
+        $this->assertSame(3, DB::table('products')->whereIn('id', $this->ids)->count());
+    }
+
+    public function test_bulk_delete_removes_products_and_variants(): void
+    {
+        $colorId = DB::table('product_colors')->insertGetId(['product_id' => $this->ids[0], 'name' => 'Red']);
+        DB::table('products')->where('id', $this->ids[0])->update(['has_variants' => 1, 'stock_qty' => null, 'sku' => null, 'variant_scenario' => 'color_only']);
+        DB::table('product_variants')->insert(['product_id' => $this->ids[0], 'color_id' => $colorId, 'sku' => 'BULK-V-1', 'stock_qty' => 2]);
+
+        $this->post('/products/bulk-delete', ['ids' => [$this->ids[0], $this->ids[1]], 'confirm_text' => ' delete 2 products '])
+            ->assertSessionHasNoErrors()->assertSessionHas('success', 'Deleted 2 products.');
+
+        $this->assertSame(0, DB::table('products')->whereIn('id', [$this->ids[0], $this->ids[1]])->count());
+        $this->assertSame(0, DB::table('product_variants')->where('product_id', $this->ids[0])->count());
+        $this->assertNotNull($this->row($this->ids[2]));
+    }
+
+    public function test_bulk_delete_archives_ordered_products_instead(): void
+    {
+        $orderId = DB::table('orders')->insertGetId([
+            'order_number' => 'BULK-DEL-TEST', 'shipping_recipient_name' => 'Test', 'shipping_phone' => '0400000000', 'shipping_street_address' => '1 Test St',
+        ]);
+        DB::table('order_items')->insert([
+            'order_id' => $orderId, 'product_id' => $this->ids[0], 'product_name' => 'Bulk Alpha', 'unit_price' => 10, 'unit_selling_price' => 10, 'quantity' => 1, 'line_total' => 10,
+        ]);
+
+        $this->post('/products/bulk-delete', ['ids' => $this->ids, 'confirm_text' => 'delete 3 products'])
+            ->assertSessionHasNoErrors()->assertSessionHas('success', 'Deleted 2 products. 1 product with orders or in carts was archived instead.');
+
+        $r = $this->row($this->ids[0]);
+        $this->assertSame('archived', $r->status);
+        $this->assertSame('hidden', $r->visibility);
+        $this->assertSame(0, DB::table('products')->whereIn('id', [$this->ids[1], $this->ids[2]])->count());
+    }
+
+    public function test_guests_cannot_bulk_delete(): void
+    {
+        auth('admin')->logout();
+        $this->post('/products/bulk-delete', ['ids' => $this->ids, 'confirm_text' => 'delete 3 products'])->assertRedirect('/login');
+        $this->assertSame(3, DB::table('products')->whereIn('id', $this->ids)->count());
+    }
+
     public function test_page_size_range_and_total(): void
     {
         $total = DB::table('products')->count();

@@ -63,6 +63,11 @@ class Product extends Model
         return $this->hasOne(ProductSpecification::class);
     }
 
+    public function info(): HasOne
+    {
+        return $this->hasOne(ProductInfo::class);
+    }
+
     public function reviews(): HasMany
     {
         return $this->hasMany(ProductReview::class);

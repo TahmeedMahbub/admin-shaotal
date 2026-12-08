@@ -28,7 +28,7 @@ trait SavesProducts
 
     private function formData(Product $product): array
     {
-        $product->loadMissing(['colors', 'sizes', 'variants', 'images.colors:id', 'specification']);
+        $product->loadMissing(['colors', 'sizes', 'variants', 'images.colors:id', 'specification', 'info']);
 
         // Images: from the submitted form after a validation error, otherwise from the database.
         $dbImages = $product->images->keyBy('id');
@@ -122,6 +122,8 @@ trait SavesProducts
             'preorder_release_date' => ['nullable', 'date'],
             'low_stock_threshold' => ['nullable', 'integer', 'min:0', 'max:1000000'],
             'source_url' => ['nullable', 'url', 'max:255'],
+            'bdt_price' => ['nullable', 'numeric', 'min:0', 'max:9999999999'],
+            'bdt_selling_price' => ['nullable', 'numeric', 'min:0', 'max:9999999999', ...($request->filled('bdt_price') ? ['lte:bdt_price'] : [])],
             'size_guide_id' => ['nullable', 'integer', Rule::in(array_column($lookups['guides'], 'id'))],
             'visibility' => ['required', Rule::in(['visible', 'hidden'])],
             'status' => ['required', Rule::in(['draft', 'active', 'inactive', 'archived'])],
@@ -153,7 +155,7 @@ trait SavesProducts
             'images.*.id' => ['nullable', 'integer'],
             'images.*.url' => ['nullable', 'string', 'max:2048'],
             'main_key' => ['nullable', 'integer', 'min:0'],
-        ]);
+        ], [], ['bdt_price' => 'BDT price', 'bdt_selling_price' => 'BDT selling price']);
 
         $data['has_variants'] = $hasVariants;
         $data['draft'] = $draft;
@@ -256,6 +258,15 @@ trait SavesProducts
             'seo_title' => $in['seo_title'] ?? null, 'seo_description' => $in['seo_description'] ?? null,
         ];
         $product->fill($fields)->save();
+
+        // BDT prices are written only when submitted, so saves without those inputs (Excel upload) keep the stored values.
+        $info = ['source_url' => $fields['source_url']];
+        foreach (['bdt_price' => 'price', 'bdt_selling_price' => 'selling_price'] as $input => $column) {
+            if (array_key_exists($input, $in)) {
+                $info[$column] = $in[$input];
+            }
+        }
+        $product->info()->updateOrCreate([], $info);
 
         $spec = collect($in['spec'] ?? [])->only(['material', 'fabric', 'dimensions', 'fit', 'pattern', 'care_instructions'])->map(fn ($v) => $v ?: null)->all();
         $product->wasRecentlyCreated ? $product->specification()->create($spec) : $product->specification()->updateOrCreate([], $spec);

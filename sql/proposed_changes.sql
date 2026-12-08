@@ -338,3 +338,15 @@ ALTER TABLE order_items
 -- =====================================================================================================================
 ALTER TABLE orders
   ADD COLUMN order_note TEXT NULL AFTER admin_note, ALGORITHM=INSTANT;
+
+-- Product sourcing info (source page + BDT prices). The shared database already has this table;
+-- run this only on a database that does not (local scratch/test DBs). products.price stays A$.
+CREATE TABLE IF NOT EXISTS product_info (
+  product_id BIGINT UNSIGNED NOT NULL,
+  source_url VARCHAR(255) DEFAULT NULL,
+  price DECIMAL(12,2) DEFAULT NULL,
+  selling_price DECIMAL(12,2) DEFAULT NULL,
+  data_updated_at TIMESTAMP NULL DEFAULT NULL,
+  PRIMARY KEY (product_id),
+  CONSTRAINT fk_product_info_product FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
