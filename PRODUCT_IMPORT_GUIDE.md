@@ -1,6 +1,10 @@
 # Product import guide - `Shaotal_Product_Entry_Template.xlsx`
 
-A data-entry template for about 100 products. The importer is **Admin > Products > Excel Upload** (`ProductExcelImportController`, `App\Services\ExcelImport\*`); the template lives at `resources/templates/Shaotal_Product_Entry_Template.xlsx` and is served by the page's download button. The importer validates every sheet first, imports nothing on any error, then writes everything in one transaction. Imported products are always Draft + Hidden (the sheet's `status`/`visibility`/`bdt_price` are ignored), example rows are NOT skipped (the template keeps them for guidance; delete them before uploading, they are validated like real data), and image URLs may be any `https://` URL (kept as given). It mirrors what `products/create` really saves (`SavesProducts::validated()/persist()`) and the live schema (`sql/ecom.sql` plus two live-DB differences, see the end). Currency is A$.
+A data-entry template for about 100 products. The importer is **Admin > Products > Excel Upload** (`ProductExcelImportController`, `App\Services\ExcelImport\*`); the template lives at `resources/templates/Shaotal_Product_Entry_Template.xlsx` and is served by the page's download button. The importer validates every sheet first, imports nothing on any error, then writes everything in one transaction. Imported products are always Draft + Hidden (the sheet's `status`/`visibility` are ignored), example rows are NOT skipped (the template keeps them for guidance; delete them before uploading, they are validated like real data), and image URLs may be any `https://` URL (kept as given). It mirrors what `products/create` really saves (`SavesProducts::validated()/persist()`) and the live schema (`sql/ecom.sql` plus two live-DB differences, see the end). Currency is A$.
+
+## Updating BDT prices of existing products
+
+Products > **Export Excel** writes one `BDT_Prices` sheet (header row 1) for the filtered list. Upload it back on the Excel Upload page: only `BDT Price` and `BDT Selling Price` are read, matched by `Product ID`, and written to `product_info` (rows are created when missing). A blank cell keeps the stored value, so Excel cannot clear a price (use the product form). A$ prices, `source_url` and the other columns are ignored. Any invalid row means nothing is written.
 
 ## How the sheets connect
 
@@ -31,6 +35,8 @@ Dropdowns: category, subcategory (filtered by category), brand, enums, size guid
 | short_description / description | O | max 500 / HTML (cleaned on save) |
 | price | R | `price`, A$ >= 0 |
 | selling_price | O | `selling_price`, <= price |
+| bdt_price | O | `product_info.price`, BDT, number only |
+| bdt_selling_price | O | `product_info.selling_price`, <= bdt_price. Sits after `import_check` (column AF) |
 | has_variants | R | Yes/No -> `has_variants` |
 | variant_scenario | C | Required if Yes (`color_size`, `color_only`, `size_only`); blank if No |
 | stock_qty | C | Required if No; blank if Yes (DB CHECK: variant products have NULL product stock) |
@@ -39,7 +45,7 @@ Dropdowns: category, subcategory (filtered by category), brand, enums, size guid
 | preorder_release_date | O | `preorder_release_date` |
 | low_stock_threshold | O | `low_stock_threshold` |
 | size_guide_key | O | `size_guide_id` via `size_guides.key` |
-| source_url | O | `products.source_url` (max 255) |
+| source_url | O | `product_info.source_url` and `products.source_url` (max 255) |
 | visibility | R | `visible` / `hidden` |
 | status | R | `draft`, `active`, `inactive`, `archived`. Storefront shows only `active` + `visible` |
 | seo_title / seo_description | O | max 255 / 500 |

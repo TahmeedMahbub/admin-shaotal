@@ -40,13 +40,7 @@ class ProductController extends Controller
             ->withCount('variants')
             ->withSum(['variants as variants_stock' => fn ($q) => $q->where('is_active', 1)], 'stock_qty')
             ->addSelect(['image_url' => ProductImage::select('image_url')->whereColumn('product_id', 'products.id')->orderByDesc('is_main')->orderBy('sort_order')->limit(1)])
-            ->when($request->q, fn ($q, $v) => $q->where(fn ($w) => $w->where('name', 'like', "%$v%")->orWhere('sku', 'like', "%$v%")))
-            ->when($request->category_id, fn ($q, $v) => $q->where('category_id', $v))
-            ->when($request->brand_id, fn ($q, $v) => $q->where('brand_id', $v))
-            ->when($request->status, fn ($q, $v) => $q->where('status', $v))
-            ->when($request->stock === 'low', fn ($q) => $q->where(fn ($w) => $w
-                ->where(fn ($s) => $s->where('has_variants', 0)->whereRaw('stock_qty <= COALESCE(low_stock_threshold, 5)'))
-                ->orWhereExists(fn ($e) => $e->from('product_variants as v')->whereColumn('v.product_id', 'products.id')->where('v.is_active', 1)->whereRaw('v.stock_qty <= COALESCE(products.low_stock_threshold, 5)'))))
+            ->listFilter($request->query())
             ->orderBy(self::SORTS[$sort], $dir)->when($sort !== 'id', fn ($q) => $q->orderByDesc('id'))
             ->paginate($perPage)->withQueryString();
 

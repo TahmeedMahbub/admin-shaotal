@@ -6,7 +6,8 @@ use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Reader\Xlsx;
 
 /**
- * Reads the product entry template. Layout of every entry sheet: row 4 = machine column names, data from row 5.
+ * Reads the product entry template (row 4 = machine column names, data from row 5) and the BDT price sheet of the
+ * product export (row 1 = column names, data from row 2).
  * Formulas are never evaluated (the Excel `import_check` column is ignored) and only the known sheets are loaded.
  */
 class WorkbookReader
@@ -15,12 +16,21 @@ class WorkbookReader
 
     public const MAX_ROWS = 20004;
 
+    /** The sheet the product export writes; uploading it back updates BDT prices only. */
+    public const BDT_SHEET = 'BDT_Prices';
+
+    private const BDT_COLUMNS = [self::BDT_SHEET => [['product_id', 'bdt_price', 'bdt_selling_price'], []]];
+
+    /** Human column titles accepted in place of the machine names. */
+    private const ALIASES = ['product id' => 'product_id', 'bdt price' => 'bdt_price', 'bdt selling price' => 'bdt_selling_price'];
+
     /** sheet => [columns that must exist in the header row, optional columns]. Optional columns may be absent. */
     public const SHEETS = [
         'Products' => [
             ['product_sku', 'name', 'category', 'price', 'has_variants', 'variant_scenario', 'stock_qty', 'availability'],
             ['slug', 'subcategory', 'brand', 'short_description', 'description', 'selling_price', 'badge', 'preorder_release_date',
                 'low_stock_threshold', 'size_guide_key', 'source_url', 'visibility', 'status', 'seo_title', 'seo_description',
+                'bdt_price', 'bdt_selling_price',
                 'material', 'fabric', 'dimensions', 'fit', 'pattern', 'care_instructions'],
         ],
         'Colors' => [['product_sku', 'color_name'], ['hex_code', 'sort_order']],
@@ -61,7 +71,10 @@ class WorkbookReader
 
         try {
             $names = $reader->listWorksheetNames($path);
-            $reader->setLoadSheetsOnly(array_values(array_intersect($names, array_keys(self::SHEETS))));
+            $bdt = in_array(self::BDT_SHEET, $names, true) && ! in_array('Products', $names, true);
+            $layout = $bdt ? self::BDT_COLUMNS : self::SHEETS;
+            $headerAt = $bdt ? 1 : self::HEADER_ROW;
+            $reader->setLoadSheetsOnly(array_values(array_intersect($names, array_keys($layout))));
             $book = $reader->load($path);
         } catch (\Throwable $e) {
             report($e);
@@ -71,7 +84,7 @@ class WorkbookReader
         }
 
         $out = [];
-        foreach (self::SHEETS as $name => [$must, $optional]) {
+        foreach ($layout as $name => [$must, $optional]) {
             $sheet = $book->getSheetByName($name);
             if (! $sheet) {
                 if (! in_array($name, self::OPTIONAL_SHEETS, true)) {
@@ -91,17 +104,18 @@ class WorkbookReader
                 continue;
             }
 
-            $headerRow = $sheet->rangeToArray('A'.self::HEADER_ROW.':'.$lastCol.self::HEADER_ROW, null, false, false, true)[self::HEADER_ROW] ?? [];
+            $headerRow = $sheet->rangeToArray('A'.$headerAt.':'.$lastCol.$headerAt, null, false, false, true)[$headerAt] ?? [];
             $cols = [];
             foreach ($headerRow as $letter => $h) {
                 $h = strtolower(trim((string) $h));
+                $h = self::ALIASES[$h] ?? $h;
                 if ($h !== '' && ! isset($cols[$h])) {
                     $cols[$h] = $letter;
                 }
             }
             $missing = array_values(array_diff($must, array_keys($cols)));
             foreach ($missing as $h) {
-                $this->errors[] = $this->error($name, 'A'.self::HEADER_ROW, self::HEADER_ROW, $h, "Column \"{$h}\" was not found in the header row (row ".self::HEADER_ROW.').', 'Use the template headers exactly as supplied; do not rename or delete columns.');
+                $this->errors[] = $this->error($name, 'A'.$headerAt, $headerAt, $h, "Column \"{$h}\" was not found in the header row (row {$headerAt}).", 'Use the headers exactly as supplied; do not rename or delete columns.');
             }
             if ($missing) {
                 $out[$name] = [];
@@ -110,7 +124,7 @@ class WorkbookReader
             }
 
             $wanted = array_values(array_intersect(array_merge($must, $optional), array_keys($cols)));
-            $first = self::HEADER_ROW + 1;
+            $first = $headerAt + 1;
             $out[$name] = [];
             if ($lastRow < $first) {
                 continue;

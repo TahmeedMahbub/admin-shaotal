@@ -50,6 +50,67 @@ class ProductWorkbookValidator
         return $this->errors;
     }
 
+    // ---------------------------------------------------------------- BDT price update
+
+    /**
+     * The product export uploaded back. Only the BDT cells count; a blank cell keeps the stored value, so a row with
+     * both blank changes nothing. `plan['bdt']` holds product id => the product_info columns to write.
+     *
+     * @param  list<array>  $rows
+     */
+    public function validateBdt(array $rows): array
+    {
+        $this->errors = [];
+        $this->plan = ['bdt' => [], 'stats' => ['rows' => count($rows)]];
+        if (! $rows) {
+            $this->errorAt(WorkbookReader::BDT_SHEET, 2, 'A', 'product_id', 'The sheet has no product rows.', 'Export the products again and fill in the BDT columns.');
+        }
+
+        $ids = array_values(array_filter(array_map(fn ($r) => $this->int($r['v']['product_id']), $rows)));
+        $known = [];
+        $stored = [];
+        foreach (array_chunk($ids, 500) as $chunk) {
+            $known += DB::table('products')->whereIn('id', $chunk)->pluck('id', 'id')->all();
+            $stored += DB::table('product_info')->whereIn('product_id', $chunk)->get(['product_id', 'price', 'selling_price'])->keyBy('product_id')->all();
+        }
+
+        $seen = [];
+        foreach ($rows as $r) {
+            $id = $this->int($r['v']['product_id']);
+            if (! $id || ! isset($known[$id])) {
+                $this->err(WorkbookReader::BDT_SHEET, $r, 'product_id', $r['v']['product_id'] === null ? 'Required field is empty.' : 'No product has the ID "'.$this->text($r['v']['product_id']).'".', 'Keep the Product ID column exactly as exported.');
+
+                continue;
+            }
+            if (isset($seen[$id])) {
+                $this->err(WorkbookReader::BDT_SHEET, $r, 'product_id', "Product ID {$id} is listed twice (first in row {$seen[$id]}).", 'Keep one row per product.');
+
+                continue;
+            }
+            $seen[$id] = $r['row'];
+
+            $price = $this->money(WorkbookReader::BDT_SHEET, $r, 'bdt_price', false);
+            $sell = $this->money(WorkbookReader::BDT_SHEET, $r, 'bdt_selling_price', false);
+            $values = array_filter(['price' => $price, 'selling_price' => $sell], fn ($x) => $x !== null);
+            if (! $values) {
+                continue;
+            }
+
+            // Compare what the product will hold afterwards, including the value a blank cell keeps.
+            $effectivePrice = $price ?? $stored[$id]->price ?? null;
+            $effectiveSell = $sell ?? $stored[$id]->selling_price ?? null;
+            if ($effectivePrice !== null && $effectiveSell !== null && (float) $effectiveSell > (float) $effectivePrice) {
+                $this->err(WorkbookReader::BDT_SHEET, $r, $sell !== null ? 'bdt_selling_price' : 'bdt_price', 'BDT selling price ('.(float) $effectiveSell.') would be higher than BDT price ('.(float) $effectivePrice.').', 'The BDT selling price must be less than or equal to the BDT price.');
+
+                continue;
+            }
+
+            $this->plan['bdt'][$id] = $values;
+        }
+
+        return $this->errors;
+    }
+
     // ---------------------------------------------------------------- size guides
 
     /** @return array<string,array> new guides defined in the workbook, by key */
@@ -352,6 +413,12 @@ class ProductWorkbookValidator
                 $this->err('Products', $r, 'selling_price', "Selling price ({$sell}) is higher than price ({$price}).", 'The selling (sale) price must be less than or equal to the regular price.');
             }
 
+            $bdtPrice = $this->money('Products', $r, 'bdt_price', false);
+            $bdtSell = $this->money('Products', $r, 'bdt_selling_price', false);
+            if ($bdtPrice !== null && $bdtSell !== null && $bdtSell > $bdtPrice) {
+                $this->err('Products', $r, 'bdt_selling_price', "BDT selling price ({$bdtSell}) is higher than BDT price ({$bdtPrice}).", 'The BDT selling price must be less than or equal to the BDT price.');
+            }
+
             // variants flag, scenario, stock
             $hasV = $this->yesNo($v['has_variants']);
             if ($v['has_variants'] === null) {
@@ -449,6 +516,7 @@ class ProductWorkbookValidator
                     'name' => $name, 'slug' => $slug, 'sku' => $sku, 'category_id' => $catId, 'subcategory_id' => $subId, 'brand_id' => $brandId,
                     'short_description' => $this->text($v['short_description'] ?? null) ?: null, 'description' => $this->text($v['description'] ?? null) ?: null,
                     'price' => $price, 'selling_price' => $sell, 'has_variants' => $hasV === true,
+                    'bdt_price' => $bdtPrice, 'bdt_selling_price' => $bdtSell,
                     'variant_scenario' => $hasV === true ? $scenario : null, 'stock_qty' => $stock, 'availability' => $availability,
                     'badge_type' => $badge, 'preorder_release_date' => $release, 'low_stock_threshold' => $threshold,
                     'size_guide_id' => $guideRef['id'] ?? null, 'source_url' => $source ?: null, 'visibility' => 'hidden', 'status' => 'draft',

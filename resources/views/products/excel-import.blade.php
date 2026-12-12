@@ -51,6 +51,17 @@
         </ul>
       </div>
     </div>
+    <div class="card mb-4">
+      <div class="card-header border-bottom py-3"><h5 class="card-title mb-0 fs-6">Update BDT prices of existing products</h5></div>
+      <div class="card-body pt-3 fs-8 text-muted">
+        <ul class="ps-3 mb-2">
+          <li>Download the export, fill in <strong>BDT Price</strong> and <strong>BDT Selling Price</strong>, then upload the same file here.</li>
+          <li>Only those two values are changed. A$ prices, source URL and everything else in the file are ignored.</li>
+          <li>A blank BDT cell keeps the stored value. Keep the <strong>Product ID</strong> column as exported.</li>
+        </ul>
+        <a href="{{ route('products.export') }}" class="d-inline-flex align-items-center gap-1 fw-medium text-decoration-none py-1" style="color: var(--beige-text-dark);" download><i class="mdi mdi-download fs-6" aria-hidden="true"></i><span class="text-decoration-underline">Export all products</span></a>
+      </div>
+    </div>
   </div>
 </div>
 

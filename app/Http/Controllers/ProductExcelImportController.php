@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Product;
 use App\Services\ExcelImport\ProductWorkbookImporter;
 use App\Services\ExcelImport\ProductWorkbookValidator;
 use App\Services\ExcelImport\WorkbookReader;
@@ -16,7 +17,10 @@ use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
-/** Bulk product import from the Shaotal product entry workbook: validate everything first, then import atomically. */
+/**
+ * Excel round trips for products: import new ones from the entry workbook, export the list, and upload that export back
+ * to update BDT prices. Every upload is validated completely first, then written atomically.
+ */
 class ProductExcelImportController extends Controller
 {
     private const TEMPLATE = 'templates/Shaotal_Product_Entry_Template.xlsx';
@@ -33,6 +37,51 @@ class ProductExcelImportController extends Controller
     public function template()
     {
         return response()->download(resource_path(self::TEMPLATE), 'Shaotal_Product_Entry_Template.xlsx', ['Content-Type' => self::XLSX]);
+    }
+
+    /** The filtered product list with its sourcing data. Uploading the file back changes the two BDT columns only. */
+    public function export(Request $request): StreamedResponse
+    {
+        set_time_limit(0);
+        $book = new Spreadsheet;
+        $sheet = $book->getActiveSheet()->setTitle(WorkbookReader::BDT_SHEET);
+        $headers = ['Product ID', 'SKU', 'Product Name', 'Price (A$)', 'Selling Price (A$)', 'source_url', 'BDT Price', 'BDT Selling Price'];
+        foreach ($headers as $i => $h) {
+            $sheet->setCellValueExplicit([$i + 1, 1], $h, DataType::TYPE_STRING);
+        }
+
+        $products = Product::query()->listFilter($request->query())
+            ->leftJoin('product_info as i', 'i.product_id', '=', 'products.id')
+            ->orderBy('products.id')
+            ->toBase()
+            ->get(['products.id', 'products.sku', 'products.name', 'products.price', 'products.selling_price', 'i.source_url', 'i.price as bdt_price', 'i.selling_price as bdt_selling_price']);
+
+        $row = 1;
+        foreach ($products as $p) {
+            $row++;
+            $cells = [$p->id, $p->sku, $p->name, $p->price, $p->selling_price, $p->source_url, $p->bdt_price, $p->bdt_selling_price];
+            foreach ($cells as $i => $val) {
+                if ($val === null) {
+                    continue;
+                }
+                // SKU, name and URL are always text so they can never be read back as a formula.
+                $sheet->setCellValueExplicit([$i + 1, $row], $val, in_array($i, [1, 2, 5], true) ? DataType::TYPE_STRING : DataType::TYPE_NUMERIC);
+            }
+        }
+
+        $sheet->getStyle('A1:H1')->getFont()->setBold(true);
+        $sheet->getStyle('A1:H1')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('F3E7D3');
+        $sheet->getStyle('D2:E'.max($row, 2))->getNumberFormat()->setFormatCode('0.00');
+        $sheet->getStyle('G2:H'.max($row, 2))->getNumberFormat()->setFormatCode('0.00');
+        foreach (['A' => 12, 'B' => 22, 'C' => 45, 'D' => 12, 'E' => 18, 'F' => 60, 'G' => 14, 'H' => 20] as $col => $w) {
+            $sheet->getColumnDimension($col)->setWidth($w);
+        }
+        $sheet->freezePane('A2');
+        $sheet->setAutoFilter('A1:H'.$row);
+
+        return response()->streamDownload(function () use ($book) {
+            (new Xlsx($book))->save('php://output');
+        }, 'products-'.now()->format('Ymd-His').'.xlsx', ['Content-Type' => self::XLSX]);
     }
 
     public function store(Request $request)
@@ -64,14 +113,16 @@ class ProductExcelImportController extends Controller
             }
 
             $validator = new ProductWorkbookValidator($reader);
-            $errors = $reader->errors ?: $validator->validate($sheets);
+            $bdt = array_key_exists(WorkbookReader::BDT_SHEET, $sheets);
+            $errors = $reader->errors ?: ($bdt ? $validator->validateBdt($sheets[WorkbookReader::BDT_SHEET]) : $validator->validate($sheets));
 
-            $result = ['file' => $originalName, 'at' => now()->toDateTimeString()];
+            $result = ['file' => $originalName, 'at' => now()->toDateTimeString(), 'type' => $bdt ? 'bdt' : 'products'];
             if ($errors) {
                 $result += ['ok' => false, 'errors' => $errors];
             } else {
                 try {
-                    $totals = (new ProductWorkbookImporter)->import($validator->plan);
+                    $importer = new ProductWorkbookImporter;
+                    $totals = $bdt ? $importer->updateBdt($validator->plan['bdt']) : $importer->import($validator->plan);
                     $result += ['ok' => true, 'totals' => $totals, 'stats' => $validator->plan['stats']];
                 } catch (\Throwable $e) {
                     report($e);

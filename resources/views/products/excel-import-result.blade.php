@@ -6,13 +6,23 @@
 @php
   $ok = $r['ok'];
   $limit = 500;
+  $bdt = ($r['type'] ?? '') === 'bdt';
 @endphp
-<x-admin.page-header :title="$ok ? 'Import completed' : 'Import failed validation'" :subtitle="$r['file'].' · '.$r['at']">
+<x-admin.page-header :title="$ok ? ($bdt ? 'BDT prices updated' : 'Import completed') : 'Import failed validation'" :subtitle="$r['file'].' · '.$r['at']">
   <a href="{{ route('products.excel-import') }}" class="btn btn-outline-secondary">{{ $ok ? 'Import another file' : 'Upload a corrected file' }}</a>
-  @if ($ok)<a href="{{ route('products.index', ['status' => 'draft']) }}" class="btn btn-beige">View draft products</a>@endif
+  @if ($ok)<a href="{{ route('products.index', $bdt ? [] : ['status' => 'draft']) }}" class="btn btn-beige">{{ $bdt ? 'View products' : 'View draft products' }}</a>@endif
 </x-admin.page-header>
 
-@if ($ok)
+@if ($ok && $bdt)
+  @php $t = $r['totals']; @endphp
+  <div class="alert alert-success fs-8"><strong>Completed.</strong> Only BDT prices were written; A$ prices and all other product data are unchanged.</div>
+  <div class="row g-3 mb-4">
+    @foreach (['updated' => 'Updated', 'created' => 'Newly added', 'unchanged' => 'Already up to date'] as $k => $label)
+      <div class="col-6 col-md-4"><div class="card h-100"><div class="card-body py-3"><div class="text-muted fs-9">{{ $label }}</div><div class="fs-4 fw-bold">{{ number_format($t[$k]) }}</div></div></div></div>
+    @endforeach
+  </div>
+  <p class="fs-8 text-muted">{{ number_format($r['stats']['rows'] - array_sum($t)) }} row(s) had both BDT cells blank and were left as they were.</p>
+@elseif ($ok)
   @php $t = $r['totals']; $s = $r['stats']; @endphp
   <div class="alert alert-success fs-8"><strong>Completed.</strong> All {{ $t['products'] }} products were imported in a single transaction as Draft and Hidden.</div>
   <div class="row g-3 mb-4">

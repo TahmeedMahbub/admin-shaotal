@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\TracksAdmin;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -17,6 +18,19 @@ class Product extends Model
     protected $guarded = [];
 
     protected $casts = ['badge' => 'array'];
+
+    /** Shared list filter (products index and Excel export): one definition so they can never disagree. */
+    public function scopeListFilter(Builder $query, array $filters): void
+    {
+        $query
+            ->when($filters['q'] ?? null, fn ($q, $v) => $q->where(fn ($w) => $w->where('products.name', 'like', "%$v%")->orWhere('products.sku', 'like', "%$v%")))
+            ->when($filters['category_id'] ?? null, fn ($q, $v) => $q->where('products.category_id', $v))
+            ->when($filters['brand_id'] ?? null, fn ($q, $v) => $q->where('products.brand_id', $v))
+            ->when($filters['status'] ?? null, fn ($q, $v) => $q->where('products.status', $v))
+            ->when(($filters['stock'] ?? null) === 'low', fn ($q) => $q->where(fn ($w) => $w
+                ->where(fn ($s) => $s->where('products.has_variants', 0)->whereRaw('products.stock_qty <= COALESCE(products.low_stock_threshold, 5)'))
+                ->orWhereExists(fn ($e) => $e->from('product_variants as v')->whereColumn('v.product_id', 'products.id')->where('v.is_active', 1)->whereRaw('v.stock_qty <= COALESCE(products.low_stock_threshold, 5)'))));
+    }
 
     public function category(): BelongsTo
     {

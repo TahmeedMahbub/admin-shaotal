@@ -53,6 +53,44 @@ class ProductWorkbookImporter
         });
     }
 
+    /**
+     * Writes only product_info.price / selling_price (never products, never source_url), creating missing rows.
+     * Batched: rows are grouped by which cells were filled, so a blank cell's column is not part of the statement.
+     *
+     * @param  array<int,array{price?:float,selling_price?:float}>  $changes  product id => columns to write
+     * @return array{updated:int,created:int,unchanged:int}
+     */
+    public function updateBdt(array $changes): array
+    {
+        return DB::transaction(function () use ($changes) {
+            $stored = [];
+            foreach (array_chunk(array_keys($changes), 500) as $chunk) {
+                $stored += DB::table('product_info')->whereIn('product_id', $chunk)->get(['product_id', 'price', 'selling_price'])->keyBy('product_id')->all();
+            }
+
+            $totals = ['updated' => 0, 'created' => 0, 'unchanged' => 0];
+            $groups = [];
+            foreach ($changes as $id => $values) {
+                $row = $stored[$id] ?? null;
+                if ($row && collect($values)->every(fn ($x, $col) => $row->{$col} !== null && (float) $row->{$col} === $x)) {
+                    $totals['unchanged']++;
+
+                    continue;
+                }
+                $totals[$row ? 'updated' : 'created']++;
+                $groups[implode(',', array_keys($values))][] = ['product_id' => $id] + $values;
+            }
+
+            foreach ($groups as $columns => $rows) {
+                foreach (array_chunk($rows, 500) as $chunk) {
+                    DB::table('product_info')->upsert($chunk, ['product_id'], explode(',', $columns));
+                }
+            }
+
+            return $totals;
+        });
+    }
+
     private function createGuide(array $g, ?int $by): int
     {
         $guide = SizeGuide::create([

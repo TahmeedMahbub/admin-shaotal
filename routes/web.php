@@ -53,6 +53,7 @@ Route::middleware('auth:admin')->group(function () {
     Route::get('product-imports/items/{item}/images/preview/{id}', [ProductImportImageController::class, 'preview'])->name('product-imports.images.preview');
     Route::post('product-imports/items/{item}/run', [ProductImportController::class, 'run'])->name('product-imports.run');
     Route::get('product-imports/{batch}', [ProductImportController::class, 'show'])->name('product-imports.show');
+    Route::get('products/export', [ProductExcelImportController::class, 'export'])->name('products.export');
     Route::get('products/excel-import', [ProductExcelImportController::class, 'index'])->name('products.excel-import');
     Route::get('products/excel-import/template', [ProductExcelImportController::class, 'template'])->name('products.excel-import.template');
     Route::post('products/excel-import', [ProductExcelImportController::class, 'store'])->name('products.excel-import.store');
